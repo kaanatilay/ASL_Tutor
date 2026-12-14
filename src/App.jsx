@@ -9,6 +9,7 @@ import { validateGuide } from './silhouette.js'
 import { loadGuides, persistGuides } from './guideStorage.js'
 import { targetLabel } from './vocabulary.js'
 import LiveMatchingPanel from './LiveMatchingPanel'
+import FreePracticePanel from './FreePracticePanel.jsx'
 
 // A small vector camera icon stays crisp without loading an external image.
 function CameraIcon() {
@@ -61,6 +62,7 @@ function Practice({ guides, storageMessage, onGuide, onRemoveGuide }) {
   const [cameraError, setCameraError] = useState('')
   const [selectedLetter, setSelectedLetter] = useState('A')
   const [selectedHand, setSelectedHand] = useState('auto')
+  const [freePractice, setFreePractice] = useState(false)
   const [showGuide, setShowGuide] = useState(true)
   const [showTracking, setShowTracking] = useState(true)
   const [guideMessage, setGuideMessage] = useState('Build A/S/B outlines in Data preparation or load saved guide.json files.')
@@ -145,7 +147,13 @@ function Practice({ guides, storageMessage, onGuide, onRemoveGuide }) {
 
       <div className="practice-layout">
         <section className="practice-card" aria-labelledby="practice-title">
-          <div className="section-heading"><h2 id="practice-title">Your practice space</h2><span className="status"><i className={cameraState === 'on' ? 'live-dot' : ''} />{cameraState === 'on' ? 'Camera on' : 'Camera off'}</span></div>
+          <div className="section-heading"><h2 id="practice-title">Your practice space</h2>
+            <div className="practice-heading-actions">
+              <button type="button" className="free-practice-toggle" aria-pressed={freePractice}
+                onClick={() => setFreePractice(active => !active)}>Free Practice</button>
+              <span className="status"><i className={cameraState === 'on' ? 'live-dot' : ''} />{cameraState === 'on' ? 'Camera on' : 'Camera off'}</span>
+            </div>
+          </div>
           <details className="guide-controls"><summary>Saved silhouette guides — A / S / B</summary>
             <label>Load guide.json<input type="file" accept=".json,application/json" onChange={async event => {
               const file = event.target.files?.[0]; event.target.value = ''
@@ -169,10 +177,10 @@ function Practice({ guides, storageMessage, onGuide, onRemoveGuide }) {
               <>
                 <video ref={videoRef} autoPlay playsInline muted aria-label="Live mirrored webcam preview" />
                 <canvas ref={canvasRef} className="hand-overlay" style={{ visibility: showTracking ? 'visible' : 'hidden' }} aria-hidden="true" />
-                {guide && showGuide && selectedHand !== 'Right' &&
+                {!freePractice && guide && showGuide && selectedHand !== 'Right' &&
                   <SilhouetteOverlay guide={guide} videoRef={videoRef} handSampleRef={handSampleRef} />}
-                <button type="button" className="silhouette-toggle" disabled={!guide} aria-pressed={showGuide && !!guide}
-                  onClick={() => setShowGuide(value => !value)}>{guide ? showGuide ? 'Hide silhouette' : 'Show silhouette' : 'No saved silhouette'}</button>
+                {!freePractice && <button type="button" className="silhouette-toggle" disabled={!guide} aria-pressed={showGuide && !!guide}
+                  onClick={() => setShowGuide(value => !value)}>{guide ? showGuide ? 'Hide silhouette' : 'Show silhouette' : 'No saved silhouette'}</button>}
                 <button className="stop-button" onClick={stopCamera}>Turn off camera</button>
               </>
             ) : (
@@ -188,8 +196,11 @@ function Practice({ guides, storageMessage, onGuide, onRemoveGuide }) {
             <div className={`feedback-panel ${handStatus.some(hand => hand.warning) ? 'tracking-warning' : ''}`} role="status"><span className="feedback-spark" aria-hidden="true">✧</span><div><strong>Your hand tracking</strong><p>{trackingFeedback}</p></div></div>
           </div>
           <p className="privacy-note"><span aria-hidden="true">◉</span> Live video is not recorded or uploaded. Guides are saved in this browser; live measurements are buffered briefly in memory. No microphone access.</p>
-          <LiveMatchingPanel targetId={selectedTargetId} cameraOn={cameraState === 'on'}
-            selectedHand={selectedHand} handSampleRef={handSampleRef} />
+          {freePractice && <FreePracticePanel cameraOn={cameraState === 'on'} handSampleRef={handSampleRef} />}
+          <div hidden={freePractice}>
+            <LiveMatchingPanel targetId={selectedTargetId} cameraOn={!freePractice && cameraState === 'on'}
+              selectedHand={selectedHand} handSampleRef={handSampleRef} />
+          </div>
         </section>
 
         <div className="practice-sidebar">

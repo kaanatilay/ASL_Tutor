@@ -128,11 +128,12 @@ async function writeFile(folder, name, data) {
 }
 
 export async function saveDraft(root, draft) {
-  const { file, metadata, annotation, landmarks } = draft
+  const { file, metadata, annotation, landmarks, features } = draft
   const letterFolder = await root.getDirectoryHandle(metadata.letter, { create: true })
   const folder = await letterFolder.getDirectoryHandle(metadata.recordingId, { create: true })
   const previous = new Map()
-  for (const name of jsonNames) {
+  const featureName = 'features.json'
+  for (const name of [...jsonNames, featureName]) {
     try {
       previous.set(name, await (await folder.getFileHandle(name)).getFile())
     } catch (error) {
@@ -161,6 +162,16 @@ export async function saveDraft(root, draft) {
     for (const name of jsonNames) {
       await writeFile(folder, name, json(contents[name]))
       written.push(name)
+    }
+    if (features) {
+      await writeFile(folder, featureName, json(features))
+      written.push(featureName)
+    } else if (previous.has(featureName) &&
+        (await previous.get('annotation.json')?.text() !== json(annotation) ||
+         await previous.get('landmarks.json')?.text() !== json(landmarks))) {
+      // Features from a previous interval or track must not follow the updated draft.
+      await folder.removeEntry(featureName)
+      written.push(featureName)
     }
   } catch (error) {
     try {

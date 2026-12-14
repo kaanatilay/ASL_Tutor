@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { buildDraft } from './recordingDraft.js'
+import { generateRecordingFeatures, recordingFeatureFile } from './recordingFeatures.js'
+import RecordingFeaturePreview from './RecordingFeaturePreview.jsx'
 
 const draftEndpoint = '/__asl/recording-drafts'
 const localHeaders = { 'X-ASL-Local': '1' }
@@ -17,12 +19,26 @@ export default function RecordingDraftFiles({ recording, result, duration, recor
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [proposal, setProposal] = useState(null)
+  const [generated, setGenerated] = useState(null)
+  const [featureError, setFeatureError] = useState('')
   const saving = useRef(false)
   const id = recordingId ?? proposal
   const draft = prepared?.result === result && prepared.id === id ? prepared.draft : null
   const canSaveLocally = import.meta.env.DEV
   const folderLabel = id ?? 'rec-…'
   const sourceName = draft?.metadata.video.filename ?? 'source video'
+  const features = generated?.result === result ? generated.features : null
+  const featureFile = features && draft ? recordingFeatureFile(draft, features) : null
+
+  function generate() {
+    setFeatureError('')
+    try {
+      setGenerated({ result, features: generateRecordingFeatures(result) })
+    } catch (error) {
+      setGenerated(null)
+      setFeatureError(error.message)
+    }
+  }
 
   // Read-only until Save. The proposed ID is shown before any directory is created.
   useEffect(() => {
@@ -60,6 +76,7 @@ export default function RecordingDraftFiles({ recording, result, duration, recor
       body.set('metadata', JSON.stringify(draft.metadata))
       body.set('annotation', JSON.stringify(draft.annotation))
       body.set('landmarks', JSON.stringify(draft.landmarks))
+      if (featureFile) body.set('generateFeatures', '1')
       const response = await fetch(draftEndpoint, {
         method: 'POST', headers: { ...localHeaders, 'X-ASL-New-Draft': recordingId ? '0' : '1' }, body,
       })
@@ -82,12 +99,15 @@ export default function RecordingDraftFiles({ recording, result, duration, recor
 
   function previewJson() {
     if (!draft || active === 'video') return null
+    if (active === 'features') return featureFile
     if (active !== 'landmarks') return draft[active]
     const { frames, ...header } = draft.landmarks
     return { ...header, frames: frames.slice(0, 1) }
   }
 
-  return <section className="annotation-panel" aria-label="Recording files">
+  return <>
+    <RecordingFeaturePreview result={result} features={features} generate={generate} error={featureError} />
+    <section className="annotation-panel" aria-label="Recording files">
     <h2>Recording files</h2>
     <p><strong>Destination</strong></p>
     <pre className="recording-file-tree" aria-label="Files to be saved">{[
@@ -97,12 +117,15 @@ export default function RecordingDraftFiles({ recording, result, duration, recor
       `        ├── ${sourceName}`,
       '        ├── metadata.json',
       '        ├── annotation.json',
-      '        └── landmarks.json',
+      featureFile ? '        ├── landmarks.json' : '        └── landmarks.json',
+      ...(featureFile ? ['        └── features.json'] : []),
     ].join('\n')}</pre>
     <p>Save draft creates the folders shown above if needed.</p>
     <div className="recording-file-tabs" role="group" aria-label="File to preview">
       {tabs.map(([id, label]) => <button key={id} type="button" aria-pressed={active === id}
         onClick={() => setActive(id)}>{id === 'video' && draft ? draft.metadata.video.filename : label}</button>)}
+      {featureFile && <button type="button" aria-pressed={active === 'features'}
+        onClick={() => setActive('features')}>features.json</button>}
     </div>
     <div className="recording-file-preview">
       {active === 'video' ? <div className="inspection-stage">
@@ -119,5 +142,6 @@ export default function RecordingDraftFiles({ recording, result, duration, recor
     </div>
     {!canSaveLocally && <p>Start ASL Tutor with <code>npm run dev</code> to save to the local library.</p>}
     {message && <p role="status">{message}</p>}
-  </section>
+    </section>
+  </>
 }

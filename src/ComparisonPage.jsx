@@ -9,7 +9,7 @@ const colors = ['#087e8b', '#b14b08']
 
 // Orthographic SVG views share bounds and scale. Front/side/top expose depth
 // without changing the coordinates used by the numerical comparison.
-function Skeleton({ samples, bounds, view, title }) {
+export function Skeleton({ samples, bounds, view, title }) {
   const axes = view === 'front' ? ['x', 'y'] : view === 'side' ? ['z', 'y'] : ['x', 'z']
   const [horizontal, vertical] = axes
   const span = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY, .1)

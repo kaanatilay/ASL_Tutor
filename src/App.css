@@ -70,6 +70,22 @@ h1 span { color: #318990; }
 .practice-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(250px, 1fr); gap: 20px; margin-top: 24px; align-items: start; }
 .practice-card, .alphabet-card { background: #ffffffc9; border: 1px solid white; border-radius: 28px; box-shadow: 0 12px 45px #3266790c, inset 0 0 0 1px #e7eef180; padding: 22px; }
 .section-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; }
+.practice-heading-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
+.free-practice-toggle { border: 1px solid #7fa8aa; border-radius: 9px; padding: 8px 12px; background: #edf7f6; color: #24565c; }
+.free-practice-toggle[aria-pressed="true"] { background: #267177; color: white; }
+.free-practice { margin-top: 20px; border-top: 1px solid #dce8ee; padding-top: 16px; }
+.free-practice > p { margin: 8px 0; }
+.free-practice-result { color: #24565c; font-size: 1.25rem; }
+.free-practice-reason { margin: 4px 0 10px; }
+.free-practice-matchers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.free-practice-matchers article { padding: 14px; border: 1px solid #dce8ee; border-radius: 12px; background: #edf7f6; }
+.free-practice-matchers .free-matcher-blocked { border-color: #ad7847; }
+.free-practice-matchers h3 { font-size: 1rem; letter-spacing: 0; margin: 0 0 6px; }
+.free-practice-matchers p, .free-practice-matchers dt { font-size: .8rem; }
+.free-practice-matchers dl { display: grid; gap: 10px; margin: 12px 0; }
+.free-practice-matchers dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
+.free-practice-matchers small { display: block; }
+@media (max-width: 480px) { .free-practice-matchers { grid-template-columns: 1fr; } }
 h2 { font-size: 18px; letter-spacing: -.4px; }
 .status { display: flex; align-items: center; gap: 7px; color: #667f8d; font-size: 12px; }
 .status i { width: 7px; height: 7px; border-radius: 50%; background: #acbac3; }

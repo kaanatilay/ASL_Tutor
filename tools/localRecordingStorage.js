@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { nextRecordingId, openDraft, reserveRecordingId, saveDraft } from '../src/recordingDraft.js'
+import { generateRecordingFeatures, recordingFeatureFile } from '../src/recordingFeatures.js'
+import { rightHandReference } from '../src/freeRecognition.js'
 
 async function statIfPresent(path) {
   try {
@@ -75,7 +77,30 @@ function folderAt(path) {
 }
 
 const route = '/__asl/recording-drafts'
+const vocabularyRoute = '/__asl/recognition-vocabulary'
 const maxBytes = 256 * 1024 * 1024
+
+// Return only matching data. Videos and annotations stay out of the camera flow.
+async function readVocabulary(root) {
+  const references = []
+  let incompatible = 0
+  for await (const letter of root.values()) {
+    if (!/^[A-Z]$/.test(letter.name)) continue
+    for await (const folder of letter.values()) {
+      if (!/^rec-(?:\d{5,}|[0-9a-f-]{36})$/.test(folder.name)) continue
+      try {
+        const read = async name => JSON.parse(await (await (await folder.getFileHandle(name)).getFile()).text())
+        const [features, annotation, metadata] = await Promise.all(['features.json', 'annotation.json', 'metadata.json'].map(read))
+        const reference = rightHandReference(features, annotation, metadata, letter.name, folder.name)
+        if (reference) references.push(reference)
+        else incompatible++
+      } catch {
+        incompatible++
+      }
+    }
+  }
+  return { references, incompatible }
+}
 
 async function readDraftForm(req, origin) {
   const chunks = []
@@ -104,14 +129,18 @@ async function readDraftForm(req, origin) {
     ['annotation.json', new File([annotation], 'annotation.json')],
     ['landmarks.json', new File([landmarks], 'landmarks.json')],
   ])
-  await openDraft({
+  const opened = await openDraft({
     name: metadata?.recordingId,
     async getFileHandle(name) {
       if (!files.has(name)) throw missing(name)
       return { getFile: async () => files.get(name) }
     },
   })
-  return { file, metadata, annotation: JSON.parse(annotation), landmarks: JSON.parse(landmarks) }
+  const draft = { file, metadata, annotation: JSON.parse(annotation), landmarks: JSON.parse(landmarks) }
+  if (form.get('generateFeatures') === '1') {
+    draft.features = recordingFeatureFile(draft, generateRecordingFeatures(opened.result))
+  }
+  return draft
 }
 
 export function localRecordingStorage(projectRoot) {
@@ -124,7 +153,7 @@ export function localRecordingStorage(projectRoot) {
     name: 'asl-local-recording-storage',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        if (req.url !== route) return next()
+        if (req.url !== route && req.url !== vocabularyRoute) return next()
         const send = (status, body) => {
           res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
           res.end(JSON.stringify(body))
@@ -138,6 +167,10 @@ export function localRecordingStorage(projectRoot) {
         async function handle() {
           // The proposal reads the counter without creating files or directories.
           await statIfPresent(data)
+          if (req.url === vocabularyRoute) {
+            if (req.method !== 'GET') return send(405, { error: 'Unsupported request.' })
+            return send(200, await readVocabulary(root))
+          }
           if (req.method === 'GET') return send(200, { id: await nextRecordingId(root) })
           if (req.method !== 'POST') return send(405, { error: 'Unsupported request.' })
           const draft = await readDraftForm(req, origin)
