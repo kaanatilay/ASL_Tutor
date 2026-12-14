@@ -52,3 +52,27 @@ export function frameAtTime(frames, timestampMs) {
   }
   return match && timestampMs - match.timestampMs <= 75 ? match : null
 }
+
+// Await a decoded seek, with a timeout so broken videos cannot leave extraction stuck.
+export function seekVideo(video, seconds, signal) {
+  if (signal.aborted) return Promise.reject(new Error('Extraction cancelled.'))
+  if (Math.abs(video.currentTime - seconds) < 0.000001 && video.readyState >= 2) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    const finish = error => {
+      clearTimeout(timeout)
+      video.removeEventListener('seeked', onSeek)
+      video.removeEventListener('error', onError)
+      signal.removeEventListener('abort', onAbort)
+      if (error) reject(error)
+      else resolve()
+    }
+    const onSeek = () => finish()
+    const onError = () => finish(new Error('Could not decode the selected video.'))
+    const onAbort = () => finish(new Error('Extraction cancelled.'))
+    const timeout = setTimeout(() => finish(new Error('Video seek timed out.')), 10000)
+    video.addEventListener('seeked', onSeek, { once: true })
+    video.addEventListener('error', onError, { once: true })
+    signal.addEventListener('abort', onAbort, { once: true })
+    video.currentTime = seconds
+  })
+}

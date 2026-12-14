@@ -1,0 +1,76 @@
+/* The fixed arrow points at the top position while the alphabet ring turns. */
+.recording-setup { align-items: flex-end; gap: 18px; }
+.recording-setup .recording-upload {
+  justify-content: flex-end;
+  min-width: 0;
+  margin: 0 0 0 auto;
+}
+.recording-wheel-area { width: min(100%, 330px); }
+.recording-wheel-marker { text-align: center; color: #267177; line-height: 1.25; }
+.recording-wheel {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  border: 2px solid #7fa8aa;
+  border-radius: 50%;
+  background: #d9eeeb;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+/* A centered disk leaves the full letter row inside the tinted outer band. */
+.recording-wheel::before {
+  content: '';
+  position: absolute;
+  inset: 13%;
+  border: 2px solid #7fa8aa;
+  border-radius: 50%;
+  background: #fff;
+  pointer-events: none;
+}
+.recording-wheel:active { cursor: grabbing; }
+.recording-wheel:focus-visible { outline: 2px solid #267177; outline-offset: 4px; }
+.recording-wheel-ring { position: relative; width: 100%; height: 100%; pointer-events: none; }
+.recording-wheel-ring span {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 7.5%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: #294a5c;
+  font-size: clamp(.66rem, 3vw, .9rem);
+}
+.recording-wheel-ring .selected { color: white; background: #267177; font-weight: bold; }
+.recording-wheel-help { margin-top: 8px; text-align: center; font-size: .875rem; }
+.recording-file-name { overflow-wrap: anywhere; }
+.recording-file-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.recording-file-tabs button[aria-pressed="true"] { background: #267177; color: white; }
+.recording-file-tree, .recording-file-preview pre {
+  max-height: 360px;
+  overflow: auto;
+  background: #f3f8fb;
+  border: 1px solid #dce8ee;
+  border-radius: 8px;
+  padding: 14px;
+}
+/* Equal columns and connecting lines show the path to the active field. */
+.recording-marks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.recording-marks button { position: relative; display: grid; gap: 4px; text-align: left; }
+.recording-marks button + button::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  width: 18px;
+  height: 2px;
+  background: #cbdde5;
+  pointer-events: none;
+}
+.recording-marks button[data-reached="true"]::before { background: #267177; }
+.recording-marks button[aria-pressed="true"] { border-color: #267177; background: #e2f2ef; box-shadow: inset 0 0 0 1px #267177; }
+.recording-interval-actions .recording-track { margin-left: auto; background: #267177; color: #fff; }
+.recording-interval-actions .recording-track:disabled { background: #e2e8ed; color: #425962; }
+@media (max-width: 480px) {
+  .recording-marks button { padding-inline: 5px; overflow-wrap: anywhere; }
+}

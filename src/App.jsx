@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import './App.css'
 import useHandTracking from './useHandTracking'
 import HandViewer from './HandViewer'
-import DataPreparation from './DataPreparation'
+import RecordingPreparation from './RecordingPreparation.jsx'
 import Comparison from './ComparisonPage.jsx'
 import SilhouetteOverlay from './SilhouetteOverlay'
 import { validateGuide } from './silhouette.js'
@@ -46,7 +46,7 @@ export default function App() {
       <button aria-current={page === 'data' ? 'page' : undefined} onClick={() => setPage('data')}>Data preparation</button>
       <button aria-current={page === 'comparison' ? 'page' : undefined} onClick={() => setPage('comparison')}>Comparison</button>
     </nav>
-    {page === 'practice' ? <Practice guides={guideState.guides} storageMessage={guideState.message} onGuide={saveGuide} onRemoveGuide={removeGuide} /> : page === 'data' ? <DataPreparation onGuide={saveGuide} /> : <Comparison />}
+    {page === 'practice' ? <Practice guides={guideState.guides} storageMessage={guideState.message} onGuide={saveGuide} onRemoveGuide={removeGuide} /> : page === 'data' ? <RecordingPreparation /> : <Comparison />}
   </>
 }
 
