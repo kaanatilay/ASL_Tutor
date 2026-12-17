@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
 import useHandTracking from './useHandTracking'
+import PerformancePanel from './PerformancePanel.jsx'
 import AlphabetTutor from './AlphabetTutor.jsx'
 import RecordingPreparation from './RecordingPreparation.jsx'
 import FreePracticePanel from './FreePracticePanel.jsx'
@@ -30,16 +31,20 @@ function Practice() {
   const mountedRef = useRef(false)
   // A shared ref passes frequent tracking samples without rerendering the page.
   const handSampleRef = useRef(null)
+  const recognitionRef = useRef(null)
   const [cameraState, setCameraState] = useState('off')
   const [cameraError, setCameraError] = useState('')
   const [selectedHand, setSelectedHand] = useState('auto')
+  // Keep the test independent of the viewer when switching between Live and Demo.
+  const [mirrorPaused, setMirrorPaused] = useState(false)
+  const [demoMode, setDemoMode] = useState(false)
   const [freePractice, setFreePractice] = useState(false)
   const [vocabularyRevision, setVocabularyRevision] = useState(0)
   const [overlayTarget, setOverlayTarget] = useState(null)
   const [showTracking, setShowTracking] = useState(true)
   const vocabulary = usePracticeVocabulary(vocabularyRevision)
   const letters = [...new Set(vocabulary.library?.matrices.labels.map(entry => entry.letter))].sort()
-  const { feedback: trackingFeedback, handStatus } = useHandTracking(cameraState, videoRef, canvasRef, handSampleRef)
+  const { feedback: trackingFeedback, handStatus } = useHandTracking(cameraState, videoRef, canvasRef, handSampleRef, recognitionRef)
 
   // Release every camera track when the page component leaves the screen.
   // The mounted flag also handles permission requests resolved after leaving.
@@ -160,11 +165,13 @@ function Practice() {
             <div className={`feedback-panel ${handStatus.some(hand => hand.warning) ? 'tracking-warning' : ''}`} role="status"><span className="feedback-spark" aria-hidden="true">✧</span><div><strong>Your hand tracking</strong><p>{trackingFeedback}</p></div></div>
           </div>
           <p className="privacy-note"><span aria-hidden="true">◉</span> Live video is not recorded or uploaded. Live measurements are buffered briefly in memory. No microphone access.</p>
-          {freePractice && <FreePracticePanel cameraOn={cameraState === 'on'} handSampleRef={handSampleRef}
+          {import.meta.env.DEV && <PerformancePanel paused={mirrorPaused} onPause={setMirrorPaused}
+            cameraOn={cameraState === 'on'} freePractice={freePractice} demoMode={demoMode} handStatus={handStatus} />}
+          {freePractice && <FreePracticePanel cameraOn={cameraState === 'on'} recognitionRef={recognitionRef}
             vocabulary={vocabulary} overlayTarget={overlayTarget} />}
         </section>
 
-        <AlphabetTutor handStatus={handStatus} handSampleRef={handSampleRef} cameraState={cameraState}
+        <AlphabetTutor paused={mirrorPaused} demoMode={demoMode} setDemoMode={setDemoMode} handStatus={handStatus} handSampleRef={handSampleRef} cameraState={cameraState}
           selectedHand={selectedHand} onSelectHand={setSelectedHand} />
       </div>
       <footer>Take your time. Make it your own.</footer>

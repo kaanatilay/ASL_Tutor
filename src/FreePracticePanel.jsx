@@ -1,9 +1,11 @@
+import { meter } from './performanceMetrics.js'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { getHandDisplay } from './handPresence.js'
 import useRecognitionTest from './useRecognitionTest.js'
-import { advanceFreeWindow, FREE_CONFIRMATIONS, FREE_MINIMUM_SAMPLES,
-  FREE_MATCH_LIMITS, FREE_MINIMUM_SPAN_MS, rankFreeMatches } from './freeRecognition.js'
+import { createLetterDisplay } from './recognitionDisplay.js'
+import { createFreeSession, FREE_CONFIRMATION_MS, FREE_MAXIMUM_GAP_MS,
+  FREE_MATCH_LIMITS, rankFreeMatches } from './freeRecognition.js'
 
 const minCutoff = .05
 const maxCutoff = .40
@@ -31,9 +33,9 @@ function MatcherCard({ title, explanation, result }) {
   </article>
 }
 
-function explainDecision({ joints, candidate }, confirmations) {
-  if (candidate) return confirmations < FREE_CONFIRMATIONS
-    ? `Confirming ${candidate}. ${confirmations} of ${FREE_CONFIRMATIONS} updates.` : ''
+function explainDecision({ joints, candidate }, elapsed) {
+  if (candidate) return elapsed < FREE_CONFIRMATION_MS
+    ? `Confirming ${candidate}. ${Math.floor(elapsed)} of ${FREE_CONFIRMATION_MS} ms.` : ''
   if (!joints.best) return 'No compatible match is available.'
   const reasons = []
   if (!joints.withinLimit) reasons.push('best match exceeds the distance cutoff')
@@ -41,59 +43,63 @@ function explainDecision({ joints, candidate }, confirmations) {
   return `Normalized joints: ${reasons.join(' and ')}.`
 }
 
-function LiveRecognition({ matrices, handSampleRef, record, jointCutoff, overlayTarget }) {
+function LiveRecognition({ matrices, recognitionRef, record, jointCutoff, overlayTarget }) {
   const [reading, setReading] = useState({ label: 'Show one right hand' })
 
   useEffect(() => {
-    let samples = []
-    let previousCandidate = null
-    let confirmations = 0
-    let lastSampleTime = null
-    let trackingInterrupted = false
-    const timer = setInterval(() => {
-      const now = performance.now()
-      const right = getHandDisplay(handSampleRef.current, 'Right', now)
-      const left = getHandDisplay(handSampleRef.current, 'Left', now)
-      const hadSamples = samples.length > 0
-      samples = advanceFreeWindow(samples, left.live ? null : right.sample, now)
-      const last = samples.at(-1)
-      // Send the same reading to the UI and the optional test capture.
-      function publish(nextReading, state) {
-        setReading(nextReading)
-        record(now, nextReading, { state, samples: samples.length, interrupted: trackingInterrupted,
+    const advance = createFreeSession(samples => {
+      const started = import.meta.env.DEV && meter ? performance.now() : 0
+      const result = rankFreeMatches(samples, matrices, jointCutoff)
+      if (import.meta.env.DEV && meter) meter.match(performance.now() - started, Boolean(result.candidate))
+      return result
+    })
+
+    // Expiry clears a stale reading if tracking stalls. Only real results can confirm.
+    const display = createLetterDisplay()
+    let expiry, holdTimer
+    function receive(snapshot, now) {
+      clearTimeout(expiry)
+      clearTimeout(holdTimer)
+      const right = getHandDisplay(snapshot, 'Right', now)
+      const left = getHandDisplay(snapshot, 'Left', now)
+      const { count, state, result, elapsed } = advance(left.live ? null : right.sample, now)
+      const { letter, until } = display(state, result?.candidate, now)
+      if (count) expiry = setTimeout(() => receive(null, performance.now()), FREE_MAXIMUM_GAP_MS)
+      if (import.meta.env.DEV) {
+        if (snapshot) meter?.windowSize(count)
+        meter?.decision(state)
+      }
+      // Publish the same decision to the UI and optional test recording.
+      function publish(reading) {
+        setReading(reading)
+        record(now, reading, { state, samples: count, interrupted: state === 'interrupted', held: Boolean(reading.held),
           rightHandConfidence: right.score ?? null })
       }
-      if (samples.length < FREE_MINIMUM_SAMPLES ||
-          last.timestampMs - samples[0].timestampMs < FREE_MINIMUM_SPAN_MS) {
-        if (hadSamples && samples.length <= 1) trackingInterrupted = true
-        previousCandidate = null
-        confirmations = 0
-        lastSampleTime = null
+      if (result) {
+        const raw = { ...result, label: result.candidate ?? 'Unsure', reason: explainDecision(result, elapsed) }
+        if (until !== null) {
+          // Expire between results too, without inventing another tracker update.
+          holdTimer = setTimeout(() => setReading(raw), Math.max(0, until - performance.now()))
+        }
+        const held = Boolean(letter && state !== 'confirmed')
+        publish({ ...raw, held, label: letter ?? (result.candidate ? 'Hold briefly' : 'Unsure'),
+          reason: held ? 'Showing the last confirmed letter while checking the match.' : raw.reason })
+      } else if (state === 'unavailable') {
+        publish({ label: 'Unsure', reason: 'The tracked points could not produce all required pose measurements.' })
+      } else {
         const reason = left.live ? 'Free Practice uses one right hand only.'
-          : trackingInterrupted ? 'Tracking interrupted. Collecting a fresh window when your right hand is visible.'
-            : samples.length ? 'Collecting enough consecutive tracked samples for a comparison.' : ''
-        publish({ label: samples.length ? 'Hold briefly' : 'Show one right hand', reason },
-          left.live ? 'left-hand-visible' : samples.length ? 'collecting' : 'no-usable-right-hand')
-        return
+          : state === 'interrupted' ? 'Tracking interrupted. Collecting a fresh window when your right hand is visible.'
+            : count ? 'Collecting enough consecutive tracked samples for a comparison.' : ''
+        publish({ label: count ? 'Hold briefly' : 'Show one right hand', reason })
       }
-      trackingInterrupted = false
-      if (last.timestampMs === lastSampleTime) return
-      lastSampleTime = last.timestampMs
-      try {
-        const result = rankFreeMatches(samples, matrices, jointCutoff)
-        const { candidate } = result
-        confirmations = candidate && candidate === previousCandidate ? confirmations + 1 : 1
-        previousCandidate = candidate
-        publish({ ...result, label: candidate ? confirmations >= FREE_CONFIRMATIONS ? candidate : 'Hold briefly' : 'Unsure',
-          reason: explainDecision(result, confirmations) }, 'matched-window')
-      } catch {
-        previousCandidate = null
-        confirmations = 0
-        publish({ label: 'Unsure', reason: 'The tracked points could not produce all required pose measurements.' }, 'measurement-unavailable')
-      }
-    }, 50)
-    return () => clearInterval(timer)
-  }, [handSampleRef, matrices, record, jointCutoff])
+    }
+    recognitionRef.current = receive
+    return () => {
+      recognitionRef.current = null
+      clearTimeout(expiry)
+      clearTimeout(holdTimer)
+    }
+  }, [recognitionRef, matrices, record, jointCutoff])
 
   return <>
     <RecognitionResults reading={reading} />
@@ -103,6 +109,11 @@ function LiveRecognition({ matrices, handSampleRef, record, jointCutoff, overlay
 
 // The camera uses the same primary ranking as the cards and test capture.
 function RecognitionOverlay({ reading }) {
+  // A held letter may differ from the latest ranking. Never attach the
+  // current runner-up or distance to an older confirmed result.
+  if (reading.held) return <div className="camera-recognition" aria-hidden="true">
+    <span className="camera-recognition-letter">{reading.label}</span>
+  </div>
   const best = reading.joints?.best
   if (!best) return null
   const unsure = reading.label === 'Unsure'
@@ -133,7 +144,7 @@ function RecognitionResults({ reading }) {
   </>
 }
 
-export default function FreePracticePanel({ cameraOn, handSampleRef, overlayTarget, vocabulary }) {
+export default function FreePracticePanel({ cameraOn, recognitionRef, overlayTarget, vocabulary }) {
   const test = useRecognitionTest()
   const [jointCutoff, setJointCutoff] = useState(FREE_MATCH_LIMITS.joints)
   const [cutoffInput, setCutoffInput] = useState(FREE_MATCH_LIMITS.joints.toFixed(2))
@@ -166,7 +177,7 @@ export default function FreePracticePanel({ cameraOn, handSampleRef, overlayTarg
       <button type="button" onClick={() => updateCutoff(FREE_MATCH_LIMITS.joints)}>Reset to 0.15</button>
     </div>
     {/* A cutoff change begins a fresh confirmation window. */}
-    {cameraOn && count ? <LiveRecognition key={jointCutoff} matrices={library.matrices} handSampleRef={handSampleRef}
+    {cameraOn && count ? <LiveRecognition key={jointCutoff} matrices={library.matrices} recognitionRef={recognitionRef}
       record={test.record} jointCutoff={jointCutoff} overlayTarget={overlayTarget} />
       : <RecognitionResults reading={{ label: waiting }} />}
     <div className="data-actions" role="group" aria-label="Recognition test controls">

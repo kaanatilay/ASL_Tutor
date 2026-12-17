@@ -1,8 +1,10 @@
+import { meter } from './performanceMetrics.js'
 import { useEffect, useState } from 'react'
-import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision'
+import { HandLandmarker } from '@mediapipe/tasks-vision'
 
 import { createHandPresence, updateHandPresence, getHandDisplay, HAND_SIDES } from './handPresence'
-import { WASM_URL, MODEL_URL } from './recordingData'
+import { loadLiveTracker } from './liveTracker.js'
+import { createFrameTracker } from './frameTracker.js'
 
 
 // Convert normalized landmarks into the full, centered video's pixel coordinates.
@@ -53,16 +55,14 @@ export function drawHands(canvas, video, hands) {
 
 // Own the model and animation loop for one camera session. All processing is local;
 // network requests download runtime/model assets only, never camera frames.
-export default function useHandTracking(cameraState, videoRef, canvasRef, handSampleRef) {
+export default function useHandTracking(cameraState, videoRef, canvasRef, handSampleRef, recognitionRef) {
   const [feedback, setFeedback] = useState('Loading hand tracker… This may take a moment on first use.')
   const [handStatus, setHandStatus] = useState([])
   useEffect(() => {
     if (cameraState !== 'on') return
     let disposed = false
-    let model
-    let animationId
-    let lastVideoTime = -1
-    let lastInference = -Infinity
+    let animationId, videoId, video, path, reason, backend
+    let previousTick
     const presence = createHandPresence()
     let lastStatusTime = -Infinity
     let lastFeedback = ''
@@ -71,26 +71,62 @@ export default function useHandTracking(cameraState, videoRef, canvasRef, handSa
       if (!disposed) setFeedback('Loading hand tracker… This may take a moment on first use.')
     })
 
-    // Limit inference to roughly 20 frames per second and skip duplicate frames.
-    // Model execution is synchronous; a worker can be added if device testing shows lag.
-    function tick(timestamp) {
+    // Stop callbacks before releasing resources so a late response cannot
+    // repopulate the next camera session with stale landmarks.
+    function cleanup() {
+      disposed = true
+      handSampleRef.current = null
+      cancelAnimationFrame(animationId)
+      if (videoId != null) video.cancelVideoFrameCallback(videoId)
+      tracker.stop()
+    }
+
+    function failure() {
+      cleanup()
+      setHandStatus([])
+      setFeedback('Tracking unavailable. Check your connection and restart the camera.')
+      const canvas = canvasRef.current
+      canvas?.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height)
+    }
+
+    // Preserve the existing recognition clock: samples become available when
+    // inference completes. Measure submission-to-result delay independently.
+    function receive(result, cost, start) {
+      try {
+        const now = performance.now()
+        const snapshot = updateHandPresence(presence, result, now)
+        handSampleRef.current = snapshot
+        if (import.meta.env.DEV) meter?.detect(now, cost, snapshot.Right.tracked,
+          snapshot.Left.tracked, now - start, path, reason, backend)
+        // Deliver each new result once, independently of viewer rendering.
+        recognitionRef.current?.(snapshot, now)
+        if (canvasRef.current) drawHands(canvasRef.current, video, result.landmarks)
+      } catch { failure() }
+    }
+
+    // Prefer actual presented frames. Older browsers poll the video clock
+    // from the display loop and may estimate fewer or more frames.
+    function submit(identity) {
+      if (video.readyState < 2 || !video.videoWidth) return
+      const state = tracker.frame(video, identity, performance.now())
+      if (import.meta.env.DEV && state) meter?.frame(state === 'skipped')
+    }
+
+    function presented(_, metadata) {
       if (disposed) return
       try {
-        const video = videoRef.current
-        const canvas = canvasRef.current
-        if (video && canvas && video.readyState >= 2 && video.videoWidth > 0 &&
-            video.currentTime !== lastVideoTime && timestamp - lastInference >= 50) {
-          const result = model.detectForVideo(video, timestamp)
-          lastVideoTime = video.currentTime
-          lastInference = timestamp
-          drawHands(canvas, video, result.landmarks)
-          const now = performance.now()
-          const snapshot = updateHandPresence(presence, result, now)
-          handSampleRef.current = snapshot
+        videoId = video.requestVideoFrameCallback(presented)
+        submit(metadata.mediaTime)
+      } catch { failure() }
+    }
 
-        }
-        // Refresh freshness warnings even if the video stops delivering frames.
+    function tick() {
+      if (disposed) return
+      try {
+        if (!video.requestVideoFrameCallback) submit(video.currentTime)
         const now = performance.now()
+        if (import.meta.env.DEV && previousTick != null) meter?.ui(now - previousTick)
+        previousTick = now
         if (now - lastStatusTime >= 100) {
           lastStatusTime = now
           const status = HAND_SIDES.map(side => getHandDisplay(handSampleRef.current, side, now))
@@ -102,38 +138,35 @@ export default function useHandTracking(cameraState, videoRef, canvasRef, handSa
               : 'Tracker ready. Bring one or two hands clearly into view.'
           if (message !== lastFeedback) { lastFeedback = message; setFeedback(message) }
         }
-        animationId = requestAnimationFrame(tick)
-      } catch {
-        handSampleRef.current = null
-        setHandStatus([])
-        setFeedback('Tracking stopped unexpectedly. Turn the camera off and on to retry.')
-        canvasRef.current?.getContext('2d')?.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height)
-      }
+        if (!disposed) animationId = requestAnimationFrame(tick)
+      } catch { failure() }
     }
 
-    // Initialize only after camera permission, and close late-loading models on cleanup.
-    async function start() {
-      try {
-        const files = await FilesetResolver.forVisionTasks(WASM_URL)
-        if (disposed) return
-        model = await HandLandmarker.createFromOptions(files, {
-          baseOptions: { modelAssetPath: MODEL_URL }, runningMode: 'VIDEO', numHands: 2,
-        })
-        if (disposed) { model.close(); return }
+    const tracker = createFrameTracker({
+      makeWorker: typeof Worker === 'function' && typeof createImageBitmap === 'function' &&
+        typeof OffscreenCanvas === 'function'
+        ? name => new Worker(new URL('./tracking.worker.js', import.meta.url), { type: 'module', name })
+        : null,
+      capture: source => createImageBitmap(source),
+      loadFallback: loadLiveTracker,
+      onResult: receive,
+      onError: failure,
+      onReady(mode, cause, delegate) {
+        path = mode
+        backend = delegate
+        reason = cause
+        // Runtime fallback reuses the same camera and scheduled callbacks.
+        if (video) return
+        video = videoRef.current
+        if (!video) return failure()
         setFeedback('Tracker ready. Bring one or two hands into view.')
+        if (video.requestVideoFrameCallback) videoId = video.requestVideoFrameCallback(presented)
         animationId = requestAnimationFrame(tick)
-      } catch {
-        if (!disposed) setFeedback('The tracker could not load. Check your internet connection, then turn the camera off and on to retry.')
-      }
-    }
-    start()
-    return () => {
-      disposed = true
-      handSampleRef.current = null
-      cancelAnimationFrame(animationId)
-      model?.close()
-    }
-  }, [cameraState, videoRef, canvasRef, handSampleRef])
+      },
+    })
+    tracker.start()
+    return cleanup
+  }, [cameraState, videoRef, canvasRef, handSampleRef, recognitionRef])
   return { feedback: cameraState === 'on' ? feedback : 'Enable the camera to start hand tracking.', handStatus: cameraState === 'on' ? handStatus : [] }
 }
 

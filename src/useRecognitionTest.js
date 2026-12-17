@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FREE_CONFIRMATIONS, FREE_MATCH_LIMITS, FREE_MAXIMUM_GAP_MS, FREE_MINIMUM_SAMPLES,
+import { UNSURE_HOLD_MS } from './recognitionDisplay.js'
+import { FREE_CONFIRMATION_MS, FREE_MATCH_LIMITS, FREE_MAXIMUM_GAP_MS, FREE_MINIMUM_SAMPLES,
   FREE_MINIMUM_SPAN_MS, FREE_WINDOW_MS } from './freeRecognition.js'
 
 export default function useRecognitionTest() {
@@ -35,12 +36,12 @@ export default function useRecognitionTest() {
     run.current = {
       startedAt: performance.now(),
       report: {
-        schemaVersion: 2,
+        schemaVersion: 4,
         durationMs: null,
         references,
-        settings: { windowMs: FREE_WINDOW_MS, minimumSamples: FREE_MINIMUM_SAMPLES,
+        settings: { unsureHoldMs: UNSURE_HOLD_MS, windowMs: FREE_WINDOW_MS, minimumSamples: FREE_MINIMUM_SAMPLES,
           minimumSpanMs: FREE_MINIMUM_SPAN_MS, maximumGapMs: FREE_MAXIMUM_GAP_MS,
-          confirmations: FREE_CONFIRMATIONS, ...FREE_MATCH_LIMITS, joints: jointCutoff, primaryMatcher: 'joints' },
+          confirmationMs: FREE_CONFIRMATION_MS, ...FREE_MATCH_LIMITS, joints: jointCutoff, primaryMatcher: 'joints' },
         cutoffChanges: [{ elapsedMs: 0, jointCutoff }],
         observations: [],
       },

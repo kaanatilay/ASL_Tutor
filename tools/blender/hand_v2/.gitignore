@@ -1,0 +1,5 @@
+__pycache__/
+/verification/
+# Generated review renders and numbered Blender backups stay local.
+/previews/
+*.blend[0-9]*

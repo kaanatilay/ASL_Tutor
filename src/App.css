@@ -283,3 +283,35 @@ footer { text-align: center; margin-top: 28px; font-size: 12px; color: #7b909b; 
   .practice-layout { --stage-height: 460px; }
   .practice-sidebar { grid-template-rows: 330px auto; }
 }
+
+/* Stack the color picker directly below hand selection at the right edge. */
+.viewer-toolbar { display: flex; flex-wrap: wrap; align-items: start; gap: 6px; }
+.viewer-toolbar > .viewer-controls { flex: 1 1 185px; margin: 0; align-items: center; }
+.viewer-options { display: grid; gap: 5px; margin-left: auto; }
+.viewer-options .viewer-select { justify-content: flex-end; gap: 6px; }
+.viewer-options select, .hand-color-field { width: 122px; }
+.hand-color-field { display: flex; align-items: center; gap: 4px; }
+.hand-color-field select { flex: 1; }
+.hand-swatch {
+  display: grid; place-items: center; width: 24px; height: 24px;
+  border: 1px solid #dce8ee; border-radius: 6px; background: #f3f8fb;
+}
+.hand-swatch::before {
+  content: ""; width: 15px; height: 15px; border-radius: 50%;
+  background: var(--hand-color); border: 1px solid #19395445;
+}
+
+/* Wrap the toolbar separately so the calibration pair stays on one row. */
+.hand-viewer-card > .calibration-actions { flex-wrap: nowrap; margin-top: 5px; }
+
+/* Compact development readout above the live viewer. */
+.performance-panel { margin: 8px 0; padding: 9px 12px; border-radius: 10px; background: #f3f8fb; color: #315970; font-size: 12px; }
+.performance-panel summary { cursor: pointer; font-weight: 650; }
+.performance-panel label { display: block; margin-top: 10px; }
+.performance-panel dl { display: grid; grid-template-columns: 1fr auto; gap: 4px; }
+.performance-panel dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.performance-panel p { font-size: 11px; }
+.performance-panel summary span { float: right; font-variant-numeric: tabular-nums; }
+.performance-panel .perf-running { color: #006b56; }
+.performance-panel .perf-warning { color: #874307; font-weight: 600; }
+.performance-panel .viewer-controls button { background: white; padding: 6px 9px; }

@@ -3,11 +3,11 @@ import { buildJointVector, FEATURE_VERSION, JOINT_VECTOR_VERSION } from './recor
 import { buildPoseVector, POSE_VECTOR_VERSION } from './poseVector.js'
 import { summarizeMeasurements } from './poseMeasurements.js'
 
-export const FREE_WINDOW_MS = 300
-export const FREE_MINIMUM_SAMPLES = 4
-export const FREE_MINIMUM_SPAN_MS = 120
-export const FREE_MAXIMUM_GAP_MS = 150
-export const FREE_CONFIRMATIONS = 3
+export const FREE_WINDOW_MS = 400
+export const FREE_MINIMUM_SAMPLES = 3
+export const FREE_MINIMUM_SPAN_MS = 150
+export const FREE_MAXIMUM_GAP_MS = 250
+export const FREE_CONFIRMATION_MS = 200
 export const FREE_MATCH_LIMITS = { joints: .15, pose: .16, minimumRelativeGap: .15 }
 
 // Validate compatible same-hand vectors before adding a reference to either matrix.
@@ -41,6 +41,40 @@ export function advanceFreeWindow(previous, hand, now) {
   const gap = hand.timestamp - (last?.timestampMs ?? hand.timestamp)
   return [...(gap < 0 || gap >= FREE_MAXIMUM_GAP_MS ? [] : fresh),
     { timestampMs: hand.timestamp, points: normalized.normalizedLandmarks }]
+}
+
+// Each session consumes fresh tracker results once. The caller supplies the
+// matcher so timing diagnostics can measure it separately from collecting data.
+export function createFreeSession(match) {
+  let samples = []
+  let candidate = null
+  let since = 0
+  return (hand, now) => {
+    const previous = samples.at(-1)
+    samples = advanceFreeWindow(samples, hand, now)
+    const last = samples.at(-1)
+    const count = samples.length
+    const interrupted = Boolean(previous && (!last || last.timestampMs - previous.timestampMs >= FREE_MAXIMUM_GAP_MS))
+    if (count < FREE_MINIMUM_SAMPLES || last.timestampMs - samples[0].timestampMs < FREE_MINIMUM_SPAN_MS) {
+      candidate = null
+      return { count, state: interrupted ? 'interrupted' : count ? 'collecting' : 'missing' }
+    }
+
+    // Only successive accepted decisions for the same letter accumulate time.
+    // A timer alone must never confirm a pose after the camera stops.
+    let result
+    try {
+      result = match(samples)
+    } catch {
+      candidate = null
+      return { count, state: 'unavailable' }
+    }
+    if (candidate !== result.candidate) since = last.timestampMs
+    candidate = result.candidate
+    const elapsed = candidate ? last.timestampMs - since : 0
+    const state = !candidate ? 'unsure' : elapsed >= FREE_CONFIRMATION_MS ? 'confirmed' : 'pending'
+    return { count, state, elapsed, result }
+  }
 }
 
 // Keep only the closest recording for each distinct letter in each ranking.

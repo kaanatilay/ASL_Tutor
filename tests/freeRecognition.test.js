@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { advanceFreeWindow, buildReferenceMatrices, rankFreeMatches } from '../src/freeRecognition.js'
+import { advanceFreeWindow, buildReferenceMatrices, createFreeSession, rankFreeMatches } from '../src/freeRecognition.js'
 import { buildRecordingVectors } from '../src/recordingFeatures.js'
 
 const points = Array.from({ length: 21 }, (_, i) => ({ x: i * .003, y: i === 0 ? 0 : .06 + i * .002, z: i * .001 }))
@@ -48,5 +48,46 @@ test('a live window ignores duplicate samples and clears missing or stale hands'
   assert.equal(window.length, 1)
   assert.equal(advanceFreeWindow(window, hand, 135).length, 1)
   assert.deepEqual(advanceFreeWindow(window, null, 135), [])
-  assert.deepEqual(advanceFreeWindow(window, hand, 300), [])
+  assert.equal(advanceFreeWindow(window, hand, 349).length, 1)
+  assert.deepEqual(advanceFreeWindow(window, hand, 350), [])
+})
+
+// Replay the same normalized geometry at different rates, using real ranking.
+const at = timestamp => ({ worldLandmarks: points, landmarks: points, handedness: 'Right', score: .95, timestamp })
+for (const fps of [8, 10, 12, 15, 20, 30, 60]) {
+  test(`steady pose at ${fps} FPS requires 200 ms of evidence after eligibility`, () => {
+    const vectors = buildRecordingVectors(advanceFreeWindow([], at(0), 0))
+    const matrices = buildReferenceMatrices([{ letter: 'A', joints: vectors.jointVector.values, pose: vectors.poseVector.values }])
+    const step = createFreeSession(window => rankFreeMatches(window, matrices))
+    let first, confirmed
+    for (let i = 0; i <= fps; i++) {
+      const now = Math.round(i * 1000 / fps)
+      const reading = step(at(now), now)
+      if (reading.state === 'pending') first ??= now
+      if (reading.state === 'confirmed') {
+        assert.equal(reading.result.candidate, 'A')
+        confirmed ??= now
+      }
+    }
+    assert.ok(first >= 150)
+    assert.ok(confirmed - first >= 200 && confirmed - first <= 201 + 1000 / fps)
+  })
+}
+
+test('uncertainty, a new candidate, missing input and long gaps reset confirmation', () => {
+  let candidate = 'A'
+  const step = createFreeSession(() => ({ candidate }))
+  const read = t => step(at(t), t).state
+  assert.deepEqual([0, 100, 200, 399, 400].map(read), ['collecting', 'collecting', 'pending', 'pending', 'confirmed'])
+  candidate = 'B'
+  assert.equal(read(450), 'pending')
+  candidate = null
+  assert.equal(read(500), 'unsure')
+  candidate = 'B'
+  assert.equal(read(650), 'pending')
+  assert.equal(read(750), 'pending')
+  assert.equal(read(850), 'confirmed')
+  assert.equal(read(1100), 'interrupted')
+  assert.equal(step(null, 1110).state, 'interrupted')
+  assert.equal(read(1120), 'collecting')
 })

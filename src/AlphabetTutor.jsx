@@ -32,8 +32,7 @@ function ApprovedDemonstration({ letter }) {
   return <p className="tutor-message" role="status">{import.meta.env.DEV ? message : 'Start the local development server to load demonstrations.'}</p>
 }
 
-export default function AlphabetTutor({ handStatus, handSampleRef, cameraState, selectedHand, onSelectHand }) {
-  const [demoMode, setDemoMode] = useState(false)
+export default function AlphabetTutor({ paused, demoMode, setDemoMode, handStatus, handSampleRef, cameraState, selectedHand, onSelectHand }) {
   const [letter, setLetter] = useState(null)
 
   function showLiveMirror() {
@@ -57,7 +56,7 @@ export default function AlphabetTutor({ handStatus, handSampleRef, cameraState, 
     </div>
     {demoMode ? letter ? <ApprovedDemonstration key={letter} letter={letter} />
       : <p className="tutor-message" role="status">Choose a letter to play its demonstration.</p>
-      : <HandViewer tutor handStatus={handStatus} handSampleRef={handSampleRef}
+      : <HandViewer paused={paused} handStatus={handStatus} handSampleRef={handSampleRef}
         cameraState={cameraState} selectedHand={selectedHand} onSelectHand={onSelectHand} />}
     <div className="alphabet-grid" aria-label="Choose a letter">
       {Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', item => <button type="button" key={item}

@@ -3,14 +3,7 @@
 This is the reference for how tracked hand landmarks become comparable features.
 [DATA.md](DATA.md) describes the wider recording pipeline.
 
-## Status
-
-V1 implements `pipeline-v001` normalization and the `pose-vector-v001` summary.
-V2 Data Preparation saves source video, metadata, annotation, and timed landmarks
-for the selected interval. **Generate features** previews a V2 `features.json`
-that is saved with the draft. Free Practice has been tried on real recordings
-and live attempts. The user reported mostly good results after adding more
-references. Recognition accuracy across signers has yet to be measured.
+[Project progress](PROGRESS.md) records the V1 to V2 milestones, live tests and outstanding work.
 
 ## Free Practice decision rule
 
@@ -19,11 +12,56 @@ the 21 joint-position differences in palm widths. Each letter takes the
 distance of its closest compatible reference recording. The best candidate
 must pass the adjustable distance cutoff (default `0.15`) and, when a
 runner-up is available, beat it by more than 15% of the runner-up's distance.
-The display requires three consecutive confirming updates. Pose summary
-appears in backup diagnostics and test exports. Test exports also capture
-the active cutoff and timestamped cutoff changes.
+Pose summary appears in backup diagnostics and test exports. Test exports
+also capture the active cutoff and timestamped cutoff changes.
 
-## V1 frame normalization
+### Current live timing · Stage 1D · 2026-12-17
+
+Live tracking requests MediaPipe GPU in a worker, then retries CPU in a fresh
+worker on failure. CPU on the page is the final fallback. Backend selection
+responds to failures, not measured speed. Saved video processing is unchanged.
+Only one request runs at once. When the video advances during inference,
+the next capture reads the newest available image immediately after completion.
+Skipped frames count superseded presentations. Frame-to-result delay starts
+at submission, so it excludes camera exposure and waiting for the worker.
+The development panel and export include the selected backend and fallback reason.
+
+Each completed tracker result goes directly to Free Practice. Use one trusted
+right hand. All devices use the same rules in [freeRecognition.js](../src/freeRecognition.js).
+
+| Rule | Current behavior |
+| --- | --- |
+| Collect | Keep the last 400 ms of normalized points. Require at least 3 distinct samples spanning at least 150 ms. |
+| Confirm | Start with the first eligible match. Display the same candidate after at least 200 ms of consistent matches, on a fresh result only. |
+| Restart confirmation | A different candidate, an unsure result or insufficient evidence restarts the wait. |
+| Clear samples | Missing or invalid hand, second live hand, cutoff change, or at least 250 ms without an update. |
+
+Time is measured at result delivery. Collection and confirmation take separate
+time. The earliest confirmation from an empty window is 350 ms, often longer
+at low frame rates. Saved target windows and demo playback are unchanged.
+
+Performance export v4 counts decisions per interval, including collecting,
+interrupted, missing, unavailable, unsure, pending and confirmed. A confirmed
+update can repeat a letter. It does not measure correctness. The baseline
+gap counter still uses 150 ms. The second counter uses the reset threshold.
+Mean window size now samples incoming results instead of timer polls.
+Recognition test export v4 records confirmationMs, unsureHoldMs, raw decision
+state and whether the displayed letter was held at each tracker update.
+
+### Live display
+
+After confirmation, the overlay and headline retain the last letter for up to
+150 ms of continuous uncertainty. Repeated unsure results cannot extend it.
+If the same candidate returns in time, it stays visible during reconfirmation.
+A different candidate or invalid hand clears the held letter immediately.
+Raw decisions still drive diagnostics. See [recognitionDisplay.js](../src/recognitionDisplay.js).
+
+The [live rig](../src/liveHandRig.js) blends wrist position and palm, finger
+and thumb rotations using elapsed display time. Larger corrections converge
+faster than small corrections. These display changes never feed back into
+recognition. Demo poses still apply immediately at the selected video time.
+
+## Shared frame normalization (pipeline-v001)
 
 1. Read the 21 estimated 3D hand points from MediaPipe's `worldLandmarks`.
    These describe the hand's geometry. Image landmarks use a separate coordinate
@@ -42,12 +80,9 @@ the active cutoff and timestamped cutoff changes.
    and validity warnings. V1 does not mirror hands, smooth points, or invent
    samples for tracking gaps.
 
-The V1 normalized file selects the annotated held interval with an inclusive
-start and exclusive end. Its comparison path uses valid single-hand frames with
-handedness confidence of at least `0.80` and requires a consistent hand label.
-That confidence describes the tracker’s left/right classification.
+Handedness confidence describes the tracker’s left/right classification.
 
-## V1 pose features and summary vector
+## Backup pose features (pose-vector-v001)
 
 | Feature group | Per-frame measurement | Entries |
 | --- | --- | --- |
