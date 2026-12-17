@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { nextRecordingId, openDraft, reserveRecordingId, saveDraft } from '../src/recordingDraft.js'
@@ -78,6 +78,67 @@ function folderAt(path) {
 
 const route = '/__asl/recording-drafts'
 const vocabularyRoute = '/__asl/recognition-vocabulary'
+const demoRoute = '/__asl/demonstrations'
+
+async function demoRecording(root, letter, id) {
+  const folder = await (await root.getDirectoryHandle(letter)).getDirectoryHandle(id)
+  const draft = await openDraft(folder)
+  if (draft.result.letter !== letter) throw new Error('Recording label does not match its folder.')
+  const revision = createHash('sha256').update(JSON.stringify(draft.result))
+    .update(createHash('sha256').update(new Uint8Array(await draft.file.arrayBuffer())).digest('hex')).digest('hex')
+  return { ...draft, revision }
+}
+
+// Approval records reference the exact reviewed clip and track by their revision.
+async function demonstrationRequest(root, req, url, res, send) {
+  const letter = url.searchParams.get('letter') ?? ''
+  const id = url.searchParams.get('id')
+  if (!/^[A-Z]$/.test(letter) || (id !== null && !/^rec-(?:\d{5,}|[0-9a-f-]{36})$/.test(id))) {
+    return send(400, { error: 'Invalid letter or recording ID.' })
+  }
+  const approvalName = `.demo-${letter}.json`
+  if (req.method === 'GET' && !id) {
+    const takes = []
+    for await (const entry of root.values()) {
+      if (entry.name !== letter) continue
+      for await (const folder of entry.values()) {
+        if (/^rec-(?:\d{5,}|[0-9a-f-]{36})$/.test(folder.name)) takes.push(folder.name)
+      }
+    }
+    let approval = null
+    try {
+      approval = JSON.parse(await (await (await root.getFileHandle(approvalName)).getFile()).text())
+    } catch (error) {
+      if (error.name !== 'NotFoundError') throw error
+    }
+    return send(200, { takes: takes.sort(), approval })
+  }
+  if (!id || !['GET', 'POST'].includes(req.method)) return send(405, { error: 'Unsupported request.' })
+  const draft = await demoRecording(root, letter, id)
+  if (req.method === 'POST') {
+    if (url.searchParams.get('revision') !== draft.revision) return send(409, { error: 'This recording changed. Preview it again before approving.' })
+    const approval = { id, revision: draft.revision, version: url.searchParams.get('version') }
+    if (!['video', '3d'].includes(approval.version)) return send(400, { error: 'Choose a demonstration version.' })
+    const handle = await root.getFileHandle(approvalName, { create: true })
+    const writer = await handle.createWritable()
+    try {
+      await writer.write(JSON.stringify(approval))
+      await writer.close()
+    } catch (error) {
+      await writer.abort().catch(() => {})
+      throw error
+    }
+    return send(200, { approval })
+  }
+  if (url.searchParams.has('video')) {
+    if (url.searchParams.get('revision') !== draft.revision) return send(409, { error: 'This recording changed. Reload the preview.' })
+    const extension = draft.file.name.split('.').at(-1).toLowerCase()
+    const types = { mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', ogv: 'video/ogg', m4v: 'video/mp4' }
+    res.writeHead(200, { 'Content-Type': types[extension] ?? 'application/octet-stream', 'Cache-Control': 'no-store' })
+    return res.end(Buffer.from(await draft.file.arrayBuffer()))
+  }
+  return send(200, { result: draft.result, revision: draft.revision, filename: draft.file.name })
+}
 const maxBytes = 256 * 1024 * 1024
 
 // Return only matching data. Videos and annotations stay out of the camera flow.
@@ -153,7 +214,8 @@ export function localRecordingStorage(projectRoot) {
     name: 'asl-local-recording-storage',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        if (req.url !== route && req.url !== vocabularyRoute) return next()
+        const url = new URL(req.url, 'http://localhost')
+        if (![route, vocabularyRoute, demoRoute].includes(url.pathname)) return next()
         const send = (status, body) => {
           res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
           res.end(JSON.stringify(body))
@@ -167,6 +229,12 @@ export function localRecordingStorage(projectRoot) {
         async function handle() {
           // The proposal reads the counter without creating files or directories.
           await statIfPresent(data)
+          if (url.pathname === demoRoute) {
+            if (req.method !== 'POST') return demonstrationRequest(root, req, url, res, send)
+            const write = queue.then(() => demonstrationRequest(root, req, url, res, send))
+            queue = write.catch(() => {})
+            return write
+          }
           if (req.url === vocabularyRoute) {
             if (req.method !== 'GET') return send(405, { error: 'Unsupported request.' })
             return send(200, await readVocabulary(root))

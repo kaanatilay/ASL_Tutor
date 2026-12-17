@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { getHandDisplay } from './handPresence.js'
 import useRecognitionTest from './useRecognitionTest.js'
-import { advanceFreeWindow, buildReferenceMatrices, FREE_CONFIRMATIONS, FREE_MINIMUM_SAMPLES,
+import { advanceFreeWindow, FREE_CONFIRMATIONS, FREE_MINIMUM_SAMPLES,
   FREE_MATCH_LIMITS, FREE_MINIMUM_SPAN_MS, rankFreeMatches } from './freeRecognition.js'
 
 const minCutoff = .05
@@ -40,7 +41,7 @@ function explainDecision({ joints, candidate }, confirmations) {
   return `Normalized joints: ${reasons.join(' and ')}.`
 }
 
-function LiveRecognition({ matrices, handSampleRef, record, jointCutoff }) {
+function LiveRecognition({ matrices, handSampleRef, record, jointCutoff, overlayTarget }) {
   const [reading, setReading] = useState({ label: 'Show one right hand' })
 
   useEffect(() => {
@@ -94,7 +95,24 @@ function LiveRecognition({ matrices, handSampleRef, record, jointCutoff }) {
     return () => clearInterval(timer)
   }, [handSampleRef, matrices, record, jointCutoff])
 
-  return <RecognitionResults reading={reading} />
+  return <>
+    <RecognitionResults reading={reading} />
+    {overlayTarget && createPortal(<RecognitionOverlay reading={reading} />, overlayTarget)}
+  </>
+}
+
+// The camera uses the same primary ranking as the cards and test capture.
+function RecognitionOverlay({ reading }) {
+  const best = reading.joints?.best
+  if (!best) return null
+  const unsure = reading.label === 'Unsure'
+  if (!unsure && reading.label !== best.letter) return null
+  const runnerUp = reading.joints.runnerUp
+  return <div className={`camera-recognition${unsure ? ' camera-recognition-unsure' : ''}`} aria-hidden="true">
+    <span className="camera-recognition-letter">{best.letter}</span>
+    {unsure ? <span className="camera-recognition-caption">Closest match · Unsure</span>
+      : runnerUp && <span className="camera-recognition-runner"><strong>{runnerUp.letter}</strong> Runner-up</span>}
+  </div>
 }
 
 function RecognitionResults({ reading }) {
@@ -115,12 +133,11 @@ function RecognitionResults({ reading }) {
   </>
 }
 
-export default function FreePracticePanel({ cameraOn, handSampleRef }) {
+export default function FreePracticePanel({ cameraOn, handSampleRef, overlayTarget, vocabulary }) {
   const test = useRecognitionTest()
   const [jointCutoff, setJointCutoff] = useState(FREE_MATCH_LIMITS.joints)
   const [cutoffInput, setCutoffInput] = useState(FREE_MATCH_LIMITS.joints.toFixed(2))
-  const [library, setLibrary] = useState(null)
-  const [error, setError] = useState('')
+  const { library, error } = vocabulary
 
   function updateCutoff(value) {
     const next = Math.round(Math.min(maxCutoff, Math.max(minCutoff, value)) * 100) / 100
@@ -129,26 +146,11 @@ export default function FreePracticePanel({ cameraOn, handSampleRef }) {
     setJointCutoff(next)
     test.changeCutoff(next)
   }
-  useEffect(() => {
-    if (!import.meta.env.DEV) return
-    const controller = new AbortController()
-    fetch('/__asl/recognition-vocabulary', { headers: { 'X-ASL-Local': '1' }, signal: controller.signal })
-      .then(async response => {
-        const { references, incompatible, error } = await response.json()
-        if (!response.ok) throw new Error(error)
-        if (!controller.signal.aborted) setLibrary({ matrices: buildReferenceMatrices(references), incompatible })
-      }).catch(error => {
-        if (!controller.signal.aborted) setError(`Could not load vocabulary: ${error.message}`)
-      })
-    return () => controller.abort()
-  }, [])
   const count = library?.matrices.labels.length ?? 0
-  const letters = [...new Set(library?.matrices.labels.map(entry => entry.letter))].sort().join(', ')
   const waiting = !import.meta.env.DEV ? 'Start with npm run dev to load the local vocabulary.'
     : error || (!library ? 'Loading vocabulary…' : !count ? 'No compatible right-hand references found.' : 'Enable the camera')
   return <section className="free-practice" aria-label="Free Practice results">
     <h2>Free Practice</h2>
-    {count > 0 && <p>Experimental vocabulary · {letters} · {count} {count === 1 ? 'reference' : 'references'}</p>}
     {!!library?.incompatible && <p>{library.incompatible} drafts skipped because they lack compatible right-hand features.</p>}
     <div className="free-practice-cutoff">
       <label>Joint distance cutoff <strong>{jointCutoff.toFixed(2)}</strong>
@@ -165,7 +167,7 @@ export default function FreePracticePanel({ cameraOn, handSampleRef }) {
     </div>
     {/* A cutoff change begins a fresh confirmation window. */}
     {cameraOn && count ? <LiveRecognition key={jointCutoff} matrices={library.matrices} handSampleRef={handSampleRef}
-      record={test.record} jointCutoff={jointCutoff} />
+      record={test.record} jointCutoff={jointCutoff} overlayTarget={overlayTarget} />
       : <RecognitionResults reading={{ label: waiting }} />}
     <div className="data-actions" role="group" aria-label="Recognition test controls">
       {test.phase === 'running' ? <button type="button" onClick={test.stop}>Stop test</button>

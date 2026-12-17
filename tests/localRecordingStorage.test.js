@@ -52,8 +52,19 @@ test('local draft API previews without writes, saves four files, and retains the
     const vocabulary = await (await fetch(vocabularyUrl, { headers })).json()
     assert.deepEqual(vocabulary, { references: [{ letter: 'A', recordingId: 'rec-00001',
       joints: features.jointVector.values, pose: features.poseVector.values }], incompatible: 0 })
+    // Review reads existing draft files and ties approval to the previewed revision.
+    const demoUrl = url.replace('recording-drafts', 'demonstrations') + '?letter=A'
+    const takeUrl = demoUrl + '&id=rec-00001'
+    const { revision, result: preview } = await (await fetch(takeUrl, { headers })).json()
+    assert.equal(preview.pose, 1.2)
+    const reviewedUrl = takeUrl + '&revision=' + revision
+    assert.equal(await (await fetch(reviewedUrl + '&video=1', { headers })).text(), 'video bytes')
+    const approval = { id: 'rec-00001', revision, version: '3d' }
+    assert.deepEqual(await (await fetch(reviewedUrl + '&version=3d', { method: 'POST', headers })).json(), { approval })
+    assert.deepEqual(await (await fetch(demoUrl, { headers })).json(), { takes: ['rec-00001'], approval })
     const updated = await buildDraft(file, 'rec-00001', 3, { ...result, end: 1.5 })
     assert.equal((await save(updated, { newDraft: false })).status, 200)
+    assert.equal((await fetch(reviewedUrl + '&version=3d', { method: 'POST', headers })).status, 409)
     await assert.rejects(stat(featurePath), { code: 'ENOENT' })
     assert.deepEqual(await (await fetch(vocabularyUrl, { headers })).json(), { references: [], incompatible: 1 })
     await rm(folder, { recursive: true })

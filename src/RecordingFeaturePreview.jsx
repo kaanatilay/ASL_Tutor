@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Skeleton } from './ComparisonPage.jsx'
+import { Skeleton } from './HandSkeletonPreview.jsx'
 import { FEATURE_VERSION } from './recordingFeatures.js'
 
 function PoseView({ points, title, side }) {

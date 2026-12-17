@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { getHandDisplay, HAND_SIDES } from './handPresence'
+import { frameAtTime } from './recordingData.js'
 import { getHandPosition } from './handPosition'
 import { getPalmPose } from './palmPose'
 import { getFingerAngles, getFingerReference, TRACKED_FINGERS, mapFingerBends } from './indexFingerPose'
@@ -49,7 +50,8 @@ function addRoom(scene) {
   scene.add(new THREE.LineSegments(geometry, material))
 }
 
-export default function HandViewer({ handSampleRef, handStatus = [], cameraState, selectedHand, onSelectHand }) {
+export default function HandViewer({ handSampleRef, handStatus = [], cameraState, selectedHand, onSelectHand,
+  demo, onModelReady, tutor = false, sceneOverlay }) {
   const hostRef = useRef(null)
   const selectionRef = useRef(selectedHand)
   const focusRef = useRef('Left')
@@ -58,7 +60,7 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
   useEffect(() => { selectionRef.current = selectedHand; focusRef.current = diagnosticSide }, [selectedHand, diagnosticSide])
   const apiRef = useRef(null)
   const playingRef = useRef(false)
-  const modeRef = useRef('test')
+  const modeRef = useRef(demo || tutor ? 'live' : 'test')
   const cameraOnRef = useRef(false)
   const fingerCalibrationRef = useRef(createFingerCalibration())
   const thumbCalibrationRef = useRef({ Left: createThumbCalibration(), Right: createThumbCalibration() })
@@ -75,8 +77,8 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
   const panelOpen = calibrationPanelOpen ?? !calibrationComplete
   const [tipInfo, setTipInfo] = useState(null)
   const [calibrationFeedback, setCalibrationFeedback] = useState({ state: 'waiting', progress: 0, message: 'Enable the camera to begin.' })
-  const [mode, setMode] = useState('test')
-  const [view, setView] = useState('room')
+  const [mode, setMode] = useState(demo || tutor ? 'live' : 'test')
+  const [view, setView] = useState(demo ? 'straight' : 'room')
   const [liveMessage, setLiveMessage] = useState('Enable the camera to mirror your palm.')
   const [playing, setPlaying] = useState(false)
   const [status, setStatus] = useState('Loading your hand model…')
@@ -84,6 +86,7 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
   const [failed, setFailed] = useState(false)
 
   useEffect(() => { cameraOnRef.current = cameraState === 'on' }, [cameraState])
+  useEffect(() => { onModelReady?.(ready && !failed) }, [ready, failed, onModelReady])
 
   // Keep the Three.js lifecycle inside this component; camera tracking is separate.
   useEffect(() => {
@@ -102,7 +105,8 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
     const scene = new THREE.Scene()
     scene.background = new THREE.Color('#142943')
     const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 80)
-    camera.position.set(0, 3.7, 10)
+    const viewDistance = demo ? 5.6 : 10
+    camera.position.set(0, demo ? 2.35 : 3.7, viewDistance)
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     host.appendChild(renderer.domElement)
     renderer.domElement.setAttribute('aria-label', '3D hands in a shared room. Drag to rotate the view; scroll or pinch to zoom.')
@@ -110,7 +114,7 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
     controls.target.set(0, 2.35, 0)
     controls.enableDamping = true
     controls.enablePan = false
-    controls.minDistance = 5
+    controls.minDistance = demo ? 3.2 : 5
     controls.maxDistance = 19
     controls.update()
     scene.add(new THREE.HemisphereLight(0xe9f3ff, 0x526884, 2.5))
@@ -118,7 +122,7 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
     key.position.set(-3, 6, 7)
     scene.add(key)
     addRoom(scene)
-    let currentView = 'room'
+    let currentView = demo ? 'straight' : 'room'
     let movementViewport = { width: 8, height: 7.28 }
     // Mapping uses the default camera distance, independent of zoom/orbit, so
     // exploring the view cannot move the models or change their physical size.
@@ -127,7 +131,7 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
       camera.aspect = Math.max(width, 1) / Math.max(height, 1)
       camera.updateProjectionMatrix()
       renderer.setSize(Math.max(width, 1), Math.max(height, 1))
-      const sceneHeight = 2 * 10 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+      const sceneHeight = 2 * viewDistance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
       movementViewport = { width: sceneHeight * camera.aspect, height: sceneHeight }
     }
     const observer = new ResizeObserver(resize)
@@ -136,10 +140,13 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
     const applyView = next => {
       currentView = next
       controls.target.set(0, 2.35, 0)
-      camera.position.set(0, next === 'straight' ? 2.35 : 3.7, 10)
+      camera.position.set(0, next === 'straight' ? 2.35 : 3.7, viewDistance)
       controls.update()
     }
     const createRig = side => {
+      // Keep recorded movement relative to its starting position rather than its position in the source image.
+      const demoAnchor = demo?.frames.find(frame => frame.hands.length === 1 &&
+        frame.hands[0].handedness?.[0]?.categoryName === side)?.hands[0]
       const focused = () => focusRef.current === side
       let disposed = false
       let mixer
@@ -256,14 +263,23 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
           thumbRawSegments = null
           if (thumbJoints[0]) thumbJoints[0].bone.position.copy(thumbJoints[0].restPosition)
         }
-        const display = getHandDisplay(handSampleRef.current, side, performance.now(), cameraOnRef.current)
+        // Use the source video clock so pause and seek pose the same recorded frame.
+        const now = performance.now()
+        const video = demo?.videoRef.current
+        const time = video?.currentTime
+        const frame = video?.readyState >= 2 && time >= demo.start && time <= demo.end
+          ? frameAtTime(demo.frames, Math.min(time * 1000, demo.end * 1000 - .001)) : null
+        const recordedHand = frame?.hands.length === 1 ? frame.hands[0] : null
+        const recordedSample = recordedHand?.handedness?.[0]?.categoryName === side
+          ? { ...recordedHand, handedness: side, timestamp: now } : null
+        const display = demo ? { sample: recordedSample, visible: Boolean(recordedSample) }
+          : getHandDisplay(handSampleRef.current, side, now, cameraOnRef.current)
         const allowed = selectionRef.current === 'auto' || selectionRef.current === side
         if (placement) placement.visible = live ? allowed && display.visible : side === 'Left'
         if (!live && playingRef.current) mixer?.update(delta)
         if (live && placement) {
-          const display = getHandDisplay(handSampleRef.current, side, performance.now(), cameraOnRef.current)
           const sample = display.sample
-          const fresh = cameraOnRef.current && sample && performance.now() - sample.timestamp < 400
+          const fresh = (demo || cameraOnRef.current) && sample && performance.now() - sample.timestamp < 400
           const pose = fresh ? getPalmPose(sample) : null
           const feedbackAngles = {}
           let thumbMeasurement = null
@@ -273,7 +289,7 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
             if (focused()) setTipInfo(null)
           }
           if (pose) {
-            const blend = 1 - Math.exp(-delta * 10)
+            const blend = demo ? 1 : 1 - Math.exp(-delta * 10)
             placement.quaternion.slerp(pose.rotation, blend)
             const scale = Math.abs(placement.scale.x)
             placement.scale.x = pose.side * scale
@@ -285,9 +301,13 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
               y: (Math.abs(matrix[1]) * openSize.x + Math.abs(matrix[5]) * openSize.y + Math.abs(matrix[9]) * openSize.z) / 2,
             }
             const position = getHandPosition(sample, movementViewport, extent)
-            if (position) placement.position.lerp(position, blend)
+            if (position) {
+              const anchor = demoAnchor && getHandPosition(demoAnchor, movementViewport, extent)
+              if (anchor) position.sub(anchor).add(new THREE.Vector3(0, 2.35, 0))
+              placement.position.lerp(position, blend)
+            }
             const now = performance.now()
-            const fingerBlend = 1 - Math.exp(-delta * 14)
+            const fingerBlend = demo ? 1 : 1 - Math.exp(-delta * 14)
             const tracked = []
             // Each finger owns its calibration and bone targets. An unclear
             // finger holds its pose without blocking the other three fingers.
@@ -297,7 +317,7 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
               const reference = getFingerReference(sample, pose.rotation, finger)
               const angles = joints?.every(Boolean) ? getFingerAngles(sample, pose.rotation, finger, calibration.reference ?? reference) : null
               feedbackAngles[finger] = angles
-              advanceFingerCalibration(calibration, { angles, reference, timestamp: sample.timestamp, now })
+              if (!demo) advanceFingerCalibration(calibration, { angles, reference, timestamp: sample.timestamp, now })
               const bends = mapFingerBends(angles, calibration.neutral)
               if (bends) {
                 tracked.push(finger)
@@ -321,7 +341,7 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
             thumbMeasurement = thumbAvailable ? getThumbMeasurement(sample, pose.rotation) : null
             if (thumbMeasurement) thumbRawSegments = thumbMeasurement.segments
             const thumbCalibration = thumbCalibrationRef.current[activeHand]
-            advanceThumbCalibration(thumbCalibration, { measurement: thumbMeasurement, timestamp: sample.timestamp, now })
+            if (!demo) advanceThumbCalibration(thumbCalibration, { measurement: thumbMeasurement, timestamp: sample.timestamp, now })
             const nextThumbTargets = thumbAvailable ? getThumbTargets(thumbMeasurement, thumbCalibration.neutral, thumbJoints.map(joint => joint.rest)) : null
             if (nextThumbTargets) thumbTargets = nextThumbTargets
             if (nextThumbTargets) thumbJoints.forEach(({ bone }, i) => bone.quaternion.slerp(nextThumbTargets[i], fingerBlend))
@@ -330,20 +350,20 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
             const rootOffset = thumbAvailable ? getThumbRootOffset(thumbMeasurement, thumbCalibration.neutral, modelPalmWidth) : null
             if (rootOffset) {
               thumbRootTarget = thumbJoints[0].restPosition.clone().add(rootOffset)
-              thumbJoints[0].bone.position.lerp(thumbRootTarget, 1 - Math.exp(-delta * 7))
+              thumbJoints[0].bone.position.lerp(thumbRootTarget, demo ? 1 : 1 - Math.exp(-delta * 7))
             }
             message = `Live ${activeHand.toLowerCase()} palm + ${tracked.length}/4 fingers · ${!thumbAvailable ? 'Thumb bones missing' : nextThumbTargets ? 'Thumb tracking' : 'Thumb unclear; holding pose'}`
 
           }
           // Lost or stale tracking freezes the model; update text only on change.
-          if (focused() && message !== previousLiveMessage) {
+          if (!demo && focused() && message !== previousLiveMessage) {
             previousLiveMessage = message
             setLiveMessage(message)
           }
           if (!focused()) previousLiveMessage = ''
           // Throttle visual feedback independently of 3D rendering and announce
           // instructions only when they change, not for every tracking sample.
-          if (performance.now() - lastFeedbackTime >= 100) {
+          if (!demo && performance.now() - lastFeedbackTime >= 100) {
             lastFeedbackTime = performance.now()
             const fingers = TRACKED_FINGERS.map(finger => {
               const state = fingerCalibrationRef.current[activeHand][finger]
@@ -450,7 +470,7 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
       renderer.dispose()
       renderer.domElement.remove()
     }
-  }, [handSampleRef])
+  }, [handSampleRef, demo])
 
   function changeMode(nextMode) {
     cancelFingerCollections(fingerCalibrationRef.current)
@@ -483,33 +503,23 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
   }
 
   return <section className="hand-viewer-card" aria-labelledby="hand-viewer-title">
-    <div className="viewer-heading"><h2 id="hand-viewer-title">Your hand in 3D</h2><span>{mode === 'live' ? 'Live palm' : 'Model preview'}</span></div>
-    <div className="hand-room">
-      <div className="hand-render" ref={hostRef} />
-      {mode === 'live' && <div className="hand-identification" role="status">
-        {handStatus.map(hand => <span key={hand.side} className={hand.warning ? 'hand-uncertain' : ''}>
-          {hand.side}: {hand.live ? 'tracked' : hand.visible ? 'holding pose' : 'not visible'}{hand.score == null ? '' : ` · ID ${Math.round(hand.score * 100)}%`}{hand.visible ? ` · calibrated ${calibrationCounts[hand.side]}/5` : ''}
-        </span>)}
-        {handStatus.some(hand => hand.warning) && <strong>Keep hands clearly visible and separated.</strong>}
-      </div>}
-      {!ready && <p className="viewer-message" role={failed ? 'alert' : 'status'}>{status}</p>}
-      <span className="orbit-hint">Drag to orbit · Scroll to zoom</span>
+    <div className="viewer-heading"><h2 id="hand-viewer-title">{demo ? 'Demonstration in 3D' : 'Your hand in 3D'}</h2><span>{demo ? 'Recorded motion' : mode === 'live' ? 'Live palm' : 'Model preview'}</span></div>
     <div className="viewer-controls" aria-label="3D preview controls">
-      <button disabled={!ready || failed} aria-pressed={mode === 'live'} onClick={() => changeMode(mode === 'live' ? 'test' : 'live')}>{mode === 'live' ? 'Test mode' : 'Live mirror'}</button>
+      {!demo && !tutor && <button disabled={!ready || failed} aria-pressed={mode === 'live'} onClick={() => changeMode(mode === 'live' ? 'test' : 'live')}>{mode === 'live' ? 'Test mode' : 'Live mirror'}</button>}
       {mode === 'test' && <button disabled={!ready || failed} aria-pressed={playing} onClick={togglePlayback}>{playing ? 'Pause' : 'Play test'}</button>}
       {mode === 'test' && <button disabled={!ready || failed} onClick={() => apiRef.current?.restart()}>Restart</button>}
       <button aria-label="Zoom in" disabled={!ready || failed} onClick={() => apiRef.current?.zoom(0.85)}>+</button>
       <button aria-label="Zoom out" disabled={!ready || failed} onClick={() => apiRef.current?.zoom(1.15)}>−</button>
       <button onClick={() => apiRef.current?.reset()} disabled={!ready || failed}>Reset view</button>
-      <button disabled={!ready || failed} aria-pressed={showThumbSkeleton} onClick={() => {
+      {!demo && !tutor && <button disabled={!ready || failed} aria-pressed={showThumbSkeleton} onClick={() => {
         thumbSkeletonRef.current = !thumbSkeletonRef.current
         setShowThumbSkeleton(thumbSkeletonRef.current)
-      }}>Thumb skeleton</button>
+      }}>Thumb skeleton</button>}
       <label className="viewer-select">View <select value={view} disabled={!ready || failed} onChange={event => {
         setView(event.target.value)
         apiRef.current?.view(event.target.value)
       }}><option value="straight">Straight-on</option><option value="room">Room angle</option></select></label>
-      {mode === 'live' && <label className="viewer-select">Hand <select value={selectedHand} onChange={event => {
+      {!demo && mode === 'live' && <label className="viewer-select">Hand <select value={selectedHand} onChange={event => {
         cancelFingerCollections(fingerCalibrationRef.current)
         for (const state of Object.values(thumbCalibrationRef.current)) state.request = null
         setCalibrating(false)
@@ -518,16 +528,8 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
       }}>
         <option value="auto">Auto (both hands)</option><option value="Left">Left</option><option value="Right">Right</option>
       </select></label>}
-      {mode === 'live' && <button disabled={!ready || cameraState !== 'on' || calibrating} onClick={calibrateFingers}>{calibrating ? 'Sampling…' : 'Recalibrate hand'}</button>}
-      {mode === 'live' && <button disabled={!ready || cameraState !== 'on'} onClick={() => {
-        const sample = getHandDisplay(handSampleRef.current, focusRef.current, performance.now(), cameraOnRef.current).sample
-        if (sample && performance.now() - sample.timestamp < 400) {
-          setCalibrationPanelOpen(null)
-          setCalibrationCounts(previous => ({ ...previous, [sample.handedness]: Math.min(previous[sample.handedness], 4) }))
-          thumbCalibrationRef.current[sample.handedness] = createThumbCalibration()
-        }
-      }}>Recalibrate thumb</button>}
-      {mode === 'live' && <button onClick={() => {
+      {!demo && mode === 'live' && <button disabled={!ready || cameraState !== 'on' || calibrating} onClick={calibrateFingers}>{calibrating ? 'Sampling…' : 'Recalibrate hand'}</button>}
+      {!demo && mode === 'live' && <button onClick={() => {
         fingerCalibrationRef.current = createFingerCalibration()
         thumbCalibrationRef.current = { Left: createThumbCalibration(), Right: createThumbCalibration() }
         setCalibrationPanelOpen(null)
@@ -535,13 +537,21 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
         setCalibrating(false)
       }}>Clear calibration</button>}
     </div>
-    <p className="viewer-caption" role="status">{mode === 'live' ? liveMessage : 'Finger test · Switch to Live mirror to follow your palm'}</p>
-    {mode === 'live' && <div className={`calibration-drawer ${panelOpen ? 'is-open' : 'is-collapsed'}`}>
+    {!demo && <p className="viewer-caption" role="status">{mode === 'live' ? liveMessage : 'Finger test · Switch to Live mirror to follow your palm'}</p>}
+    {!demo && mode === 'live' && <div className={`calibration-drawer ${panelOpen ? 'is-open' : 'is-collapsed'}`}>
       <button className="calibration-drawer-toggle" aria-expanded={panelOpen} aria-controls="hand-calibration-details"
         aria-label={panelOpen ? 'Hide calibration details' : 'Show calibration details'}
         title={panelOpen ? 'Hide calibration details' : 'Show calibration details'}
         onClick={() => setCalibrationPanelOpen(!panelOpen)}>{panelOpen ? '›' : '‹'}</button>
       <div className="tip-diagnostics" id="hand-calibration-details" inert={!panelOpen} aria-hidden={!panelOpen}>
+      <div className="viewer-controls"><button disabled={!ready || cameraState !== 'on'} onClick={() => {
+        const sample = getHandDisplay(handSampleRef.current, focusRef.current, performance.now(), cameraOnRef.current).sample
+        if (sample && performance.now() - sample.timestamp < 400) {
+          setCalibrationPanelOpen(null)
+          setCalibrationCounts(previous => ({ ...previous, [sample.handedness]: Math.min(previous[sample.handedness], 4) }))
+          thumbCalibrationRef.current[sample.handedness] = createThumbCalibration()
+        }
+      }}>Recalibrate thumb</button></div>
       <span>Open your hand comfortably with natural finger spacing and your thumb extended away from the palm.</span>
       {showThumbSkeleton && <span>Cyan: model bones · Amber: corrected targets · Magenta: raw tracked directions</span>}
       {cameraState === 'on' && tipInfo && <span>Index base: measured {tipInfo.base}° → target {tipInfo.baseTarget}°</span>}
@@ -557,6 +567,16 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
       </div>
       </div>
     </div>}
+    <div className="hand-room">
+      <div className="hand-render" ref={hostRef} />
+      {!demo && mode === 'live' && <div className="hand-identification" role="status">
+        {handStatus.map(hand => <span key={hand.side} className={hand.warning ? 'hand-uncertain' : ''}>
+          {hand.side}: {hand.live ? 'tracked' : hand.visible ? 'holding pose' : 'not visible'}{hand.score == null ? '' : ` · ID ${Math.round(hand.score * 100)}%`}{hand.visible ? ` · calibrated ${calibrationCounts[hand.side]}/5` : ''}
+        </span>)}
+        {handStatus.some(hand => hand.warning) && <strong>Keep hands clearly visible and separated.</strong>}
+      </div>}
+      {!ready && <p className="viewer-message" role={failed ? 'alert' : 'status'}>{status}</p>}
+      <span className="orbit-hint">Drag to orbit · Scroll to zoom</span>{sceneOverlay}
     </div>
   </section>
 }

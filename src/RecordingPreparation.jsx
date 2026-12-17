@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { trackInterval } from './intervalTracking.js'
 import { openDraft } from './recordingDraft.js'
 import RecordingDraftFiles from './RecordingDraftFiles.jsx'
+import DemonstrationPreparation from './DemonstrationPreparation.jsx'
 import TrackedIntervalPreview from './TrackedIntervalPreview.jsx'
 import './RecordingPreparation.css'
 
@@ -204,12 +205,15 @@ function RecordingPreview({ recording, letter }) {
 }
 
 export default function RecordingPreparation() {
+  const [section, setSection] = useState('recordings')
   const [rotation, setRotation] = useState(0)
+  const [demoRotation, setDemoRotation] = useState(0)
   const [recording, setRecording] = useState(null)
   const [opening, setOpening] = useState(false)
   const [openMessage, setOpenMessage] = useState('')
   const filePicker = useRef(null)
   const selectedIndex = ((-Math.round(rotation / step) % 26) + 26) % 26
+  const demoIndex = ((-Math.round(demoRotation / step) % 26) + 26) % 26
 
   // Object URLs let the browser play the local file and are released after replacement.
   useEffect(() => {
@@ -235,9 +239,15 @@ export default function RecordingPreparation() {
 
   return <main className="homepage data-page">
     <h1>Data preparation</h1>
+    <div className="recording-file-tabs annotation-panel" role="group" aria-label="Data preparation sections">
+      <button type="button" aria-pressed={section === 'recordings'} onClick={() => setSection('recordings')}>Recordings</button>
+      <button type="button" aria-pressed={section === 'demos'} onClick={() => setSection('demos')}>Demonstrations</button>
+    </div>
     <div className="data-controls recording-setup">
-      <LetterWheel rotation={rotation} setRotation={setRotation} selectedIndex={selectedIndex} />
-      <div className="data-actions recording-upload">
+      {section === 'demos'
+        ? <LetterWheel key="demo" rotation={demoRotation} setRotation={setDemoRotation} selectedIndex={demoIndex} />
+        : <LetterWheel key="recording" rotation={rotation} setRotation={setRotation} selectedIndex={selectedIndex} />}
+      {section === 'recordings' && <div className="data-actions recording-upload">
         <button type="button" disabled={opening} onClick={() => filePicker.current.click()}>Upload recording</button>
         <button type="button" disabled={opening || typeof window.showDirectoryPicker !== 'function'}
           onClick={openRecording} title="Choose the recording ID folder">Open draft</button>
@@ -250,9 +260,12 @@ export default function RecordingPreparation() {
           event.target.value = ''
         }} />
         {recording && <span className="recording-file-name">{recording.file.name}</span>}
-      </div>
+      </div>}
     </div>
     {openMessage && <p role="status">{openMessage}</p>}
-    {recording && <RecordingPreview key={recording.url} recording={recording} letter={alphabet[selectedIndex]} />}
+    {section === 'demos' && <DemonstrationPreparation key={demoIndex} letter={alphabet[demoIndex]} />}
+    {recording && <div hidden={section !== 'recordings'}>
+      <RecordingPreview key={recording.url} recording={recording} letter={alphabet[selectedIndex]} />
+    </div>}
   </main>
 }

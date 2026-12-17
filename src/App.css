@@ -71,8 +71,25 @@ h1 span { color: #318990; }
 .practice-card, .alphabet-card { background: #ffffffc9; border: 1px solid white; border-radius: 28px; box-shadow: 0 12px 45px #3266790c, inset 0 0 0 1px #e7eef180; padding: 22px; }
 .section-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; }
 .practice-heading-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
-.free-practice-toggle { border: 1px solid #7fa8aa; border-radius: 9px; padding: 8px 12px; background: #edf7f6; color: #24565c; }
-.free-practice-toggle[aria-pressed="true"] { background: #267177; color: white; }
+.free-practice-toggle { display: inline-flex; align-items: center; gap: 8px; border: 1px solid #b8d3d5; border-radius: 999px; padding: 7px 12px; background: #f3f9f9; color: #24565c; font-weight: 650; }
+.free-practice-switch { width: 32px; height: 18px; border-radius: 999px; background: #607d8a; padding: 3px; }
+.free-practice-switch::before { content: ''; display: block; width: 12px; height: 12px; border-radius: 50%; background: white; }
+.free-practice-toggle[aria-checked="true"] .free-practice-switch { background: #267177; }
+.free-practice-toggle[aria-checked="true"] .free-practice-switch::before { transform: translateX(14px); }
+.practice-matching-header { display: flex; gap: 8px 16px; flex-wrap: wrap; align-items: baseline; margin-bottom: 12px; }
+.practice-matching-header h3 { font-family: inherit; font-size: 1rem; letter-spacing: 0; margin: 0; }
+.practice-vocabulary, .practice-tracking-option { color: #315970; font-size: .8rem; }
+.practice-vocabulary summary { cursor: pointer; }
+.practice-vocabulary ul { display: flex; flex-wrap: wrap; gap: 5px; list-style: none; padding: 0; margin: 8px 0 0; }
+.practice-vocabulary li { min-width: 24px; text-align: center; padding: 3px 5px; border-radius: 6px; background: #e7f3f3; font-weight: 650; }
+.practice-tracking-option { margin-left: auto; }
+/* Position over the camera without intercepting its controls or mirroring text. */
+.camera-recognition { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); z-index: 1; pointer-events: none; display: grid; justify-items: center; text-shadow: 0 2px 5px #081d33; }
+.camera-recognition-letter { font-size: clamp(3rem, 9vw, 6rem); line-height: .95; font-weight: 850; color: #3d9effdb; }
+.camera-recognition-unsure .camera-recognition-letter { color: #a9c7e7d6; }
+.camera-recognition-caption, .camera-recognition-runner { color: #ffffffe0; font-size: .75rem; white-space: nowrap; }
+.camera-recognition-runner { position: absolute; left: calc(100% + 5px); bottom: 0; display: grid; }
+.camera-recognition-runner strong { font-size: clamp(1rem, 3vw, 1.6rem); line-height: 1; }
 .free-practice { margin-top: 20px; border-top: 1px solid #dce8ee; padding-top: 16px; }
 .free-practice > p { margin: 8px 0; }
 .free-practice-result { color: #24565c; font-size: 1.25rem; }
@@ -214,6 +231,38 @@ footer { text-align: center; margin-top: 28px; font-size: 12px; color: #7b909b; 
 .calibration-drawer-toggle { position: absolute; left: -24px; top: 0; width: 24px; height: 34px; border: 1px solid #b6d1ee60; border-radius: 8px 0 0 8px; color: #e6f1ff; background: #10243ef5; font-size: 25px; line-height: 1; cursor: pointer; pointer-events: auto; }
 .calibration-drawer-toggle:focus-visible { outline: 2px solid #60d6aa; outline-offset: -3px; }
 @media (prefers-reduced-motion: reduce) { .calibration-drawer { transition: none; } }
+
+/* Keep the alphabet, playback, and hand controls in the same card. */
+.tutor-panel { min-width: 0; }
+.tutor-heading { flex-wrap: wrap; }
+.tutor-switch { white-space: nowrap; }
+.tutor-panel .alphabet-grid { margin-top: 14px; }
+.tutor-panel .hand-viewer-card { padding: 0; border: 0; box-shadow: none; }
+.hand-viewer-card .hand-room { flex: none; height: clamp(300px, 38vw, 450px); margin-top: 8px; }
+.hand-viewer-card .hand-render { bottom: 0; }
+.hand-viewer-card .orbit-hint { top: 7px; bottom: auto; }
+.hand-viewer-card > .viewer-controls { margin: 0; }
+.demo-playback {
+  position: absolute; z-index: 2; inset: auto 12px 12px; padding: 8px 12px;
+  color: #f4faff; background: #173453bb; border: 1px solid #dcecff55;
+  border-radius: 20px; backdrop-filter: blur(14px) saturate(150%); box-shadow: 0 4px 16px #08172966;
+}
+.demo-playback-actions { display: flex; justify-content: space-between; gap: 8px; }
+.demo-playback-actions button {
+  border: 1px solid #edf5ff40; border-radius: 999px; background: #edf5ff26;
+  color: inherit; padding: 5px 10px; font-size: .8rem;
+}
+.demo-playback-actions button:disabled { opacity: .5; }
+.demo-timeline { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-top: 5px; font-size: .7rem; }
+.demo-timeline input { width: 100%; min-width: 0; margin: 0; accent-color: #9dd5ff; }
+.tutor-message { padding: 24px 10px; text-align: center; }
+.hand-viewer-card > .calibration-drawer {
+  position: static; width: 100%; margin-top: 8px; transform: none; pointer-events: auto;
+}
+.hand-viewer-card > .calibration-drawer .calibration-drawer-toggle {
+  position: static; width: auto; height: auto; padding: 3px 8px; border-radius: 6px; font-size: 12px;
+}
+.hand-viewer-card > .calibration-drawer.is-collapsed .tip-diagnostics { display: none; }
 .tracking-warning { background: #fff3ddeb; border-color: #f2cc86; }
 /* Compact selection keeps all 26 letters usable within the lower half. */
 .practice-sidebar .alphabet-card { min-height: 0; padding: 13px 16px; border-radius: 24px; overflow-y: auto; }
