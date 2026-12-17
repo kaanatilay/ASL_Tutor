@@ -10,11 +10,15 @@ const minimumConfidence = NORMALIZATION_SETTINGS.handednessWarningThreshold
 export const JOINT_VECTOR_VERSION = 'mean-normalized-joints-v001'
 
 // Use an identical feature recipe for saved reference frames and live samples.
-export function buildRecordingVectors(samples) {
-  const measurements = summarizeMeasurements(samples)
+export function buildJointVector(samples) {
   const values = samples[0].points.flatMap((_, index) => ['x', 'y', 'z'].map(axis =>
     samples.reduce((sum, sample) => sum + sample.points[index][axis], 0) / samples.length))
-  return { jointVector: { version: JOINT_VECTOR_VERSION, values }, poseVector: buildPoseVector(measurements), measurements }
+  return { version: JOINT_VECTOR_VERSION, values }
+}
+
+export function buildRecordingVectors(samples) {
+  const measurements = summarizeMeasurements(samples)
+  return { jointVector: buildJointVector(samples), poseVector: buildPoseVector(measurements), measurements }
 }
 
 // Use the same usable frames for both representations. The marked pose anchors

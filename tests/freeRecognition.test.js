@@ -6,7 +6,7 @@ import { buildRecordingVectors } from '../src/recordingFeatures.js'
 const points = Array.from({ length: 21 }, (_, i) => ({ x: i * .003, y: i === 0 ? 0 : .06 + i * .002, z: i * .001 }))
 const samples = [{ points }]
 
-test('both matchers rank distinct letters and withhold a shared result when they disagree', () => {
+test('both matchers rank distinct letters and joint ranking alone decides the result', () => {
   const { jointVector, poseVector } = buildRecordingVectors(samples)
   const first = { letter: 'A', recordingId: 'rec-00001', joints: jointVector.values, pose: poseVector.values }
   const second = { letter: 'A', recordingId: 'rec-00002', joints: first.joints, pose: first.pose }
@@ -21,7 +21,7 @@ test('both matchers rank distinct letters and withhold a shared result when they
   assert.equal(tie.joints.closeRace, true)
   assert.equal(tie.joints.relativeGap, 0)
   assert.equal(tie.joints.minimumRelativeGap, .15)
-  assert.equal(tie.joints.distanceLimit, .12)
+  assert.equal(tie.joints.distanceLimit, .15)
   const tooFar = rankFreeMatches(samples, buildReferenceMatrices([other]))
   assert.equal(tooFar.candidate, null)
   assert.ok(tooFar.pose.best.distance > tooFar.pose.distanceLimit)
@@ -31,7 +31,15 @@ test('both matchers rank distinct letters and withhold a shared result when they
   ]))
   assert.equal(conflict.joints.best.letter, 'A')
   assert.equal(conflict.pose.best.letter, 'B')
-  assert.equal(conflict.candidate, null)
+  assert.equal(conflict.candidate, 'A')
+  const borderline = buildReferenceMatrices([{ ...first, joints: first.joints.map(value => value + .075) }, other])
+  assert.equal(rankFreeMatches(samples, borderline, .12).candidate, null)
+  assert.equal(rankFreeMatches(samples, borderline, .15).candidate, 'A')
+  const collapsed = [{ points: points.map(() => ({ x: 0, y: 0, z: 0 })) }]
+  const zeros = buildReferenceMatrices([{ ...first, joints: Array(63).fill(0) }])
+  const withoutBackup = rankFreeMatches(collapsed, zeros)
+  assert.equal(withoutBackup.pose, null)
+  assert.equal(withoutBackup.candidate, 'A')
 })
 
 test('a live window ignores duplicate samples and clears missing or stale hands', () => {

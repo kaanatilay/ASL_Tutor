@@ -1,13 +1,14 @@
 import { NORMALIZATION_SETTINGS, normalizeHand } from './normalization.js'
-import { buildRecordingVectors, FEATURE_VERSION, JOINT_VECTOR_VERSION } from './recordingFeatures.js'
-import { POSE_VECTOR_VERSION } from './poseVector.js'
+import { buildJointVector, FEATURE_VERSION, JOINT_VECTOR_VERSION } from './recordingFeatures.js'
+import { buildPoseVector, POSE_VECTOR_VERSION } from './poseVector.js'
+import { summarizeMeasurements } from './poseMeasurements.js'
 
 export const FREE_WINDOW_MS = 300
 export const FREE_MINIMUM_SAMPLES = 4
 export const FREE_MINIMUM_SPAN_MS = 120
 export const FREE_MAXIMUM_GAP_MS = 150
 export const FREE_CONFIRMATIONS = 3
-export const FREE_MATCH_LIMITS = { joints: .12, pose: .16, minimumRelativeGap: .15 }
+export const FREE_MATCH_LIMITS = { joints: .15, pose: .16, minimumRelativeGap: .15 }
 
 // Validate compatible same-hand vectors before adding a reference to either matrix.
 export function rightHandReference(features, annotation, metadata, letter, recordingId) {
@@ -43,8 +44,7 @@ export function advanceFreeWindow(previous, hand, now) {
 }
 
 // Keep only the closest recording for each distinct letter in each ranking.
-export function rankFreeMatches(samples, matrices) {
-  const { jointVector, poseVector } = buildRecordingVectors(samples)
+export function rankFreeMatches(samples, matrices, jointCutoff = FREE_MATCH_LIMITS.joints) {
   function rank(key, values, divisor) {
     const byLetter = new Map()
     for (const [index, vector] of matrices[key].entries()) {
@@ -53,7 +53,7 @@ export function rankFreeMatches(samples, matrices) {
       if (!(byLetter.get(entry.letter)?.distance <= distance)) byLetter.set(entry.letter, { ...entry, distance })
     }
     const [best, runnerUp] = [...byLetter.values()].sort((a, b) => a.distance - b.distance)
-    const distanceLimit = FREE_MATCH_LIMITS[key]
+    const distanceLimit = key === 'joints' ? jointCutoff : FREE_MATCH_LIMITS.pose
     const minimumRelativeGap = FREE_MATCH_LIMITS.minimumRelativeGap
     const closeRace = Boolean(runnerUp &&
       runnerUp.distance - best.distance <= runnerUp.distance * minimumRelativeGap)
@@ -62,9 +62,14 @@ export function rankFreeMatches(samples, matrices) {
       distanceLimit, minimumRelativeGap, relativeGap }
   }
   // Report root mean square per joint for positions and distance in the weighted pose vector.
-  const joints = rank('joints', jointVector.values, Math.sqrt(21))
-  const pose = rank('pose', poseVector.values, 1)
-  const candidate = joints.withinLimit && pose.withinLimit && !joints.closeRace && !pose.closeRace &&
-    joints.best.letter === pose.best.letter ? joints.best.letter : null
+  const joints = rank('joints', buildJointVector(samples).values, Math.sqrt(21))
+  let pose = null
+  try {
+    pose = rank('pose', buildPoseVector(summarizeMeasurements(samples)).values, 1)
+  } catch {
+    // An unavailable backup measurement must not block the joint matcher.
+  }
+  // The pose summary remains available for diagnostics. Only joint ranking decides the headline.
+  const candidate = joints.withinLimit && !joints.closeRace ? joints.best.letter : null
   return { joints, pose, candidate }
 }

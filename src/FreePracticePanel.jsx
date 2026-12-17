@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react'
 import { getHandDisplay } from './handPresence.js'
+import useRecognitionTest from './useRecognitionTest.js'
 import { advanceFreeWindow, buildReferenceMatrices, FREE_CONFIRMATIONS, FREE_MINIMUM_SAMPLES,
-  FREE_MINIMUM_SPAN_MS, rankFreeMatches } from './freeRecognition.js'
+  FREE_MATCH_LIMITS, FREE_MINIMUM_SPAN_MS, rankFreeMatches } from './freeRecognition.js'
+
+const minCutoff = .05
+const maxCutoff = .40
 
 function MatcherCard({ title, explanation, result }) {
   const blocked = result?.best && (result.closeRace || !result.withinLimit)
@@ -26,22 +30,17 @@ function MatcherCard({ title, explanation, result }) {
   </article>
 }
 
-function explainDecision({ joints, pose, candidate }, confirmations) {
+function explainDecision({ joints, candidate }, confirmations) {
   if (candidate) return confirmations < FREE_CONFIRMATIONS
-    ? `Both matchers agree on ${candidate}. Confirming ${confirmations} of ${FREE_CONFIRMATIONS} updates.` : ''
-  if (joints.best?.letter && pose.best?.letter && joints.best.letter !== pose.best.letter) {
-    return `Matchers disagree. Normalized joints chose ${joints.best.letter} and Pose summary chose ${pose.best.letter}.`
-  }
-  const blocked = [['Normalized joints', joints], ['Pose summary', pose]].flatMap(([name, result]) => {
-    const reasons = []
-    if (result.best && !result.withinLimit) reasons.push('best match exceeds the distance limit')
-    if (result.closeRace) reasons.push('runner-up is too close')
-    return reasons.length ? [`${name}: ${reasons.join(' and ')}.`] : []
-  })
-  return blocked.join(' ') || 'No compatible match is available.'
+    ? `Confirming ${candidate}. ${confirmations} of ${FREE_CONFIRMATIONS} updates.` : ''
+  if (!joints.best) return 'No compatible match is available.'
+  const reasons = []
+  if (!joints.withinLimit) reasons.push('best match exceeds the distance cutoff')
+  if (joints.closeRace) reasons.push('runner-up is too close')
+  return `Normalized joints: ${reasons.join(' and ')}.`
 }
 
-function LiveRecognition({ matrices, handSampleRef }) {
+function LiveRecognition({ matrices, handSampleRef, record, jointCutoff }) {
   const [reading, setReading] = useState({ label: 'Show one right hand' })
 
   useEffect(() => {
@@ -57,6 +56,12 @@ function LiveRecognition({ matrices, handSampleRef }) {
       const hadSamples = samples.length > 0
       samples = advanceFreeWindow(samples, left.live ? null : right.sample, now)
       const last = samples.at(-1)
+      // Send the same reading to the UI and the optional test capture.
+      function publish(nextReading, state) {
+        setReading(nextReading)
+        record(now, nextReading, { state, samples: samples.length, interrupted: trackingInterrupted,
+          rightHandConfidence: right.score ?? null })
+      }
       if (samples.length < FREE_MINIMUM_SAMPLES ||
           last.timestampMs - samples[0].timestampMs < FREE_MINIMUM_SPAN_MS) {
         if (hadSamples && samples.length <= 1) trackingInterrupted = true
@@ -66,27 +71,28 @@ function LiveRecognition({ matrices, handSampleRef }) {
         const reason = left.live ? 'Free Practice uses one right hand only.'
           : trackingInterrupted ? 'Tracking interrupted. Collecting a fresh window when your right hand is visible.'
             : samples.length ? 'Collecting enough consecutive tracked samples for a comparison.' : ''
-        setReading({ label: samples.length ? 'Hold briefly' : 'Show one right hand', reason })
+        publish({ label: samples.length ? 'Hold briefly' : 'Show one right hand', reason },
+          left.live ? 'left-hand-visible' : samples.length ? 'collecting' : 'no-usable-right-hand')
         return
       }
       trackingInterrupted = false
       if (last.timestampMs === lastSampleTime) return
       lastSampleTime = last.timestampMs
       try {
-        const result = rankFreeMatches(samples, matrices)
+        const result = rankFreeMatches(samples, matrices, jointCutoff)
         const { candidate } = result
         confirmations = candidate && candidate === previousCandidate ? confirmations + 1 : 1
         previousCandidate = candidate
-        setReading({ ...result, label: candidate ? confirmations >= FREE_CONFIRMATIONS ? candidate : 'Hold briefly' : 'Unsure',
-          reason: explainDecision(result, confirmations) })
+        publish({ ...result, label: candidate ? confirmations >= FREE_CONFIRMATIONS ? candidate : 'Hold briefly' : 'Unsure',
+          reason: explainDecision(result, confirmations) }, 'matched-window')
       } catch {
         previousCandidate = null
         confirmations = 0
-        setReading({ label: 'Unsure', reason: 'The tracked points could not produce all required pose measurements.' })
+        publish({ label: 'Unsure', reason: 'The tracked points could not produce all required pose measurements.' }, 'measurement-unavailable')
       }
     }, 50)
     return () => clearInterval(timer)
-  }, [handSampleRef, matrices])
+  }, [handSampleRef, matrices, record, jointCutoff])
 
   return <RecognitionResults reading={reading} />
 }
@@ -97,16 +103,32 @@ function RecognitionResults({ reading }) {
       <p className="free-practice-result"><strong>{reading.label}</strong></p>
       {reading.reason && <p className="free-practice-reason">{reading.reason}</p>}
     </div>
-    <div className="free-practice-matchers">
-      <MatcherCard title="Normalized joints" explanation="Average joint-position difference in palm widths." result={reading.joints} />
-      <MatcherCard title="Pose summary" explanation="Difference in finger bends, directions, and distances." result={reading.pose} />
+    <div className="free-practice-matchers free-practice-primary">
+      <MatcherCard title="Normalized joints · Primary matcher" explanation="Joint-position distance in palm widths." result={reading.joints} />
     </div>
+    <details className="free-practice-backup">
+      <summary>Backup diagnostics · Pose summary</summary>
+      <div className="free-practice-matchers free-practice-primary">
+        <MatcherCard title="Pose summary" explanation="Difference in finger bends, directions, and distances." result={reading.pose} />
+      </div>
+    </details>
   </>
 }
 
 export default function FreePracticePanel({ cameraOn, handSampleRef }) {
+  const test = useRecognitionTest()
+  const [jointCutoff, setJointCutoff] = useState(FREE_MATCH_LIMITS.joints)
+  const [cutoffInput, setCutoffInput] = useState(FREE_MATCH_LIMITS.joints.toFixed(2))
   const [library, setLibrary] = useState(null)
   const [error, setError] = useState('')
+
+  function updateCutoff(value) {
+    const next = Math.round(Math.min(maxCutoff, Math.max(minCutoff, value)) * 100) / 100
+    setCutoffInput(next.toFixed(2))
+    if (next === jointCutoff) return
+    setJointCutoff(next)
+    test.changeCutoff(next)
+  }
   useEffect(() => {
     if (!import.meta.env.DEV) return
     const controller = new AbortController()
@@ -128,7 +150,32 @@ export default function FreePracticePanel({ cameraOn, handSampleRef }) {
     <h2>Free Practice</h2>
     {count > 0 && <p>Experimental vocabulary · {letters} · {count} {count === 1 ? 'reference' : 'references'}</p>}
     {!!library?.incompatible && <p>{library.incompatible} drafts skipped because they lack compatible right-hand features.</p>}
-    {cameraOn && count ? <LiveRecognition matrices={library.matrices} handSampleRef={handSampleRef} />
+    <div className="free-practice-cutoff">
+      <label>Joint distance cutoff <strong>{jointCutoff.toFixed(2)}</strong>
+        <input type="range" min={minCutoff} max={maxCutoff} step=".01" value={jointCutoff}
+          onChange={event => updateCutoff(event.target.valueAsNumber)} />
+      </label>
+      <label>Exact cutoff
+        <input type="number" min={minCutoff} max={maxCutoff} step=".01" value={cutoffInput}
+          onChange={event => setCutoffInput(event.target.value)}
+          onBlur={event => updateCutoff(Number.isFinite(event.target.valueAsNumber) ? event.target.valueAsNumber : jointCutoff)}
+          onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
+      </label>
+      <button type="button" onClick={() => updateCutoff(FREE_MATCH_LIMITS.joints)}>Reset to 0.15</button>
+    </div>
+    {/* A cutoff change begins a fresh confirmation window. */}
+    {cameraOn && count ? <LiveRecognition key={jointCutoff} matrices={library.matrices} handSampleRef={handSampleRef}
+      record={test.record} jointCutoff={jointCutoff} />
       : <RecognitionResults reading={{ label: waiting }} />}
+    <div className="data-actions" role="group" aria-label="Recognition test controls">
+      {test.phase === 'running' ? <button type="button" onClick={test.stop}>Stop test</button>
+        : <button type="button" disabled={!cameraOn || !count}
+          onClick={() => test.start(library.matrices.labels, jointCutoff)}>{test.phase === 'finished' ? 'Start new test' : 'Start test'}</button>}
+      {test.phase !== 'idle' && <span role="timer" aria-label="Test elapsed time">
+        {(test.elapsedMs / 1000).toFixed(1)} s
+      </span>}
+      {test.phase === 'running' && <span>Recording at cutoff {jointCutoff.toFixed(2)}</span>}
+      {test.phase === 'finished' && <button type="button" onClick={test.exportTest}>Export test</button>}
+    </div>
   </section>
 }

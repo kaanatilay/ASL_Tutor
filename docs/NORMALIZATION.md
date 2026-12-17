@@ -8,7 +8,20 @@ This is the reference for how tracked hand landmarks become comparable features.
 V1 implements `pipeline-v001` normalization and the `pose-vector-v001` summary.
 V2 Data Preparation saves source video, metadata, annotation, and timed landmarks
 for the selected interval. **Generate features** previews a V2 `features.json`
-that is saved with the draft. Review with real recordings is pending.
+that is saved with the draft. Free Practice has been tried on real recordings
+and live attempts. The user reported mostly good results after adding more
+references. Recognition accuracy across signers has yet to be measured.
+
+## Free Practice decision rule
+
+Normalized joints is the primary matcher. It computes the root mean square of
+the 21 joint-position differences in palm widths. Each letter takes the
+distance of its closest compatible reference recording. The best candidate
+must pass the adjustable distance cutoff (default `0.15`) and, when a
+runner-up is available, beat it by more than 15% of the runner-up's distance.
+The display requires three consecutive confirming updates. Pose summary
+appears in backup diagnostics and test exports. Test exports also capture
+the active cutoff and timestamped cutoff changes.
 
 ## V1 frame normalization
 
