@@ -315,3 +315,13 @@ footer { text-align: center; margin-top: 28px; font-size: 12px; color: #7b909b; 
 .performance-panel .perf-running { color: #006b56; }
 .performance-panel .perf-warning { color: #874307; font-weight: 600; }
 .performance-panel .viewer-controls button { background: white; padding: 6px 9px; }
+
+/* Letter targets remain distinct from the Tutor grid and fit narrow panels. */
+.recognition-test .test-letters { display: grid; grid-template-columns: repeat(auto-fit, minmax(36px, 1fr)); gap: 5px; }
+.recognition-test .test-letters button { border: 1px solid #cbdde5; border-radius: 7px; min-height: 34px; background: white; color: #24565c; font-weight: 650; }
+.recognition-test button[aria-pressed="true"] { background: #24686c; border-color: #24686c; color: white; }
+.recognition-test button:disabled { opacity: .55; cursor: default; }
+.recognition-test .test-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 8px; }
+.recognition-test .test-scores { background: white; border: 1px solid #dce8ee; border-radius: 8px; padding: 10px; }
+.recognition-test .test-scores dl { margin-bottom: 0; }
+.recognition-test summary span { margin-left: 6px; float: none; display: inline-block; }

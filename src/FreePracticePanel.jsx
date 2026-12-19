@@ -1,3 +1,4 @@
+import RecognitionTestPanel from './RecognitionTestPanel.jsx'
 import { meter } from './performanceMetrics.js'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -144,11 +145,12 @@ function RecognitionResults({ reading }) {
   </>
 }
 
-export default function FreePracticePanel({ cameraOn, recognitionRef, overlayTarget, vocabulary }) {
-  const test = useRecognitionTest()
+export default function FreePracticePanel({ enabled, cameraOn, recognitionRef, overlayTarget, vocabulary }) {
   const [jointCutoff, setJointCutoff] = useState(FREE_MATCH_LIMITS.joints)
   const [cutoffInput, setCutoffInput] = useState(FREE_MATCH_LIMITS.joints.toFixed(2))
   const { library, error } = vocabulary
+  const test = useRecognitionTest(Boolean(enabled && cameraOn && library?.matrices.labels.length))
+  if (!enabled) return null
 
   function updateCutoff(value) {
     const next = Math.round(Math.min(maxCutoff, Math.max(minCutoff, value)) * 100) / 100
@@ -160,7 +162,9 @@ export default function FreePracticePanel({ cameraOn, recognitionRef, overlayTar
   const count = library?.matrices.labels.length ?? 0
   const waiting = !import.meta.env.DEV ? 'Start with npm run dev to load the local vocabulary.'
     : error || (!library ? 'Loading vocabulary…' : !count ? 'No compatible right-hand references found.' : 'Enable the camera')
-  return <section className="free-practice" aria-label="Free Practice results">
+  return <>
+    {import.meta.env.DEV && <RecognitionTestPanel test={test} references={library?.matrices.labels ?? []} cutoff={jointCutoff} />}
+    <section className="free-practice" aria-label="Free Practice results">
     <h2>Free Practice</h2>
     {!!library?.incompatible && <p>{library.incompatible} drafts skipped because they lack compatible right-hand features.</p>}
     <div className="free-practice-cutoff">
@@ -180,15 +184,6 @@ export default function FreePracticePanel({ cameraOn, recognitionRef, overlayTar
     {cameraOn && count ? <LiveRecognition key={jointCutoff} matrices={library.matrices} recognitionRef={recognitionRef}
       record={test.record} jointCutoff={jointCutoff} overlayTarget={overlayTarget} />
       : <RecognitionResults reading={{ label: waiting }} />}
-    <div className="data-actions" role="group" aria-label="Recognition test controls">
-      {test.phase === 'running' ? <button type="button" onClick={test.stop}>Stop test</button>
-        : <button type="button" disabled={!cameraOn || !count}
-          onClick={() => test.start(library.matrices.labels, jointCutoff)}>{test.phase === 'finished' ? 'Start new test' : 'Start test'}</button>}
-      {test.phase !== 'idle' && <span role="timer" aria-label="Test elapsed time">
-        {(test.elapsedMs / 1000).toFixed(1)} s
-      </span>}
-      {test.phase === 'running' && <span>Recording at cutoff {jointCutoff.toFixed(2)}</span>}
-      {test.phase === 'finished' && <button type="button" onClick={test.exportTest}>Export test</button>}
-    </div>
-  </section>
+    </section>
+  </>
 }

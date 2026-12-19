@@ -1,8 +1,8 @@
 # ASL Tutor progress
 
-**2026-12-17 · V2 hand and live performance work complete on the tested setup.**
-The next milestone is a preprocessing experiment. No image filters or batch
-reprocessing have been applied. Start with `npm ci` and `npm run dev`.
+**2026-12-19 · Recognition benchmarks complete. Next up is reference aggregation.**
+Free Practice still uses palm width and the nearest recording for each letter.
+Start with `npm ci` and `npm run dev`.
 A fresh checkout needs a separate local recording library for recognition and demos.
 
 ## From V1 to V2
@@ -41,20 +41,41 @@ Rendering FPS covers mirror-on periods. The other rates cover the whole run.
   unsure. The report has no intended-letter labels. Different takes, transitions
   and lighting limit comparisons. These measurements do not establish accuracy.
 
-## Remaining questions and planned work
+## Recognition checkpoints
 
-1. **Preprocessing experiment.** Compare unchanged recordings with modest
-   exposure, shadow and blur treatments. Measure stability, latency and false
-   matches on separate takes before choosing anything for the live pipeline.
-2. **Shared processing.** If the experiment warrants it, version the recipe and
-   rebuild candidate features from preserved videos alongside the originals.
-   Recheck affected demo approvals.
-3. **Recognition.** Compare nearest recording, per-letter average and hybrid
-   scoring. In a 12 FPS replay of eight A–D clips, each excluded from its own
-   reference bank, both A and both B clips confirmed. C and D stayed outside
-   the cutoff. C still ranked first throughout its comparisons. Investigate
-   reference variation before changing thresholds.
-4. **Validation and delivery.** Check other browsers, devices and signers,
+- **4A.1 · Live benchmark.** [Recognition diagnostics](NORMALIZATION.md#labeled-live-tests) labels
+  manual takes without changing the matcher. Chrome replay verified one export
+  containing A, two B takes, Unknown and Rest. The first labeled webcam session had
+  19 takes, 16 with a correct hit and zero wrong confirmations. H, P and Q never
+  confirmed. No unknown gestures were tested. Intent labels are self-reported.
+- **4A.2 · [Offline benchmark](BENCHMARK.md).** All 38 recordings tested against
+  independent source files. Joint ranking found 37 intended letters first,
+  accepted 24 and rejected 14. Timed replay confirmed 28 clips at least once.
+- **4B.1–4B.2.** [Scale analysis](BENCHMARK.md#scale-analysis) found narrow
+  estimated palm widths for H, P and Q. In [temporary experiments](BENCHMARK.md#temporary-normalization-experiments),
+  palm length plus standardized finger segments accepted 31 of 38 marked
+  targets. Keep the original recipe until more signers and negative examples
+  can test whether those gains generalize.
+
+## Next decisions
+
+1. **4C.1 · Reusable evaluation samples, proposed.** Discuss opt-in capture
+   of numerical recognition inputs for labeled takes. Keep evaluation data
+   separate so every reference remains available when testing averages.
+2. **4C.2–4C.3 · Reference aggregation.** Compare nearest example, per-letter
+   average, representative example and a hybrid using the same normalization.
+   Review results before changing the default. Retain individual recordings.
+3. **Tutor demonstrations.** Review framing, playback and pose fidelity,
+   including wrist orientation and thumb contact, while gathering more takes.
+4. **Broader evaluation.** Revisit normalization with varied signers. Check
+   persistent confusions before adding distinctive features (4D), tuning
+   acceptance (4E) or evaluating with independent signers and unknown gestures (4F).
+
+## Deferred work
+- **Deferred stages 2–3.** Revisit exposure, shadows, motion blur and filtering
+  if evidence points to tracking quality. Keep current clips and features intact.
+  Reprocess from source only if a changed extraction recipe warrants it.
+- **Validation and delivery.** Check other browsers, devices and signers,
    distribution of approved data, and which development diagnostics to retain.
    Moving letters J/Z and teaching feedback require separate validation.
 
@@ -71,6 +92,7 @@ need visual review.
 - [Blender assets, source history and verification](../tools/blender/README.md)
 
 Run `npm test`, `npm run lint` and `npm run build` from the repository root.
-At this checkpoint 125 tests passed, lint passed and Vite built with a large
+Use `npm run benchmark` with the local library to compare recognition results.
+At this checkpoint 134 tests passed, lint passed and Vite built with a large
 bundle warning. Update this history at milestone reviews. Keep current values
 in the technical guides so historical numbers stay tied to the run that produced them.

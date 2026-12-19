@@ -167,8 +167,8 @@ function Practice() {
           <p className="privacy-note"><span aria-hidden="true">◉</span> Live video is not recorded or uploaded. Live measurements are buffered briefly in memory. No microphone access.</p>
           {import.meta.env.DEV && <PerformancePanel paused={mirrorPaused} onPause={setMirrorPaused}
             cameraOn={cameraState === 'on'} freePractice={freePractice} demoMode={demoMode} handStatus={handStatus} />}
-          {freePractice && <FreePracticePanel cameraOn={cameraState === 'on'} recognitionRef={recognitionRef}
-            vocabulary={vocabulary} overlayTarget={overlayTarget} />}
+          <FreePracticePanel enabled={freePractice} cameraOn={cameraState === 'on'} recognitionRef={recognitionRef}
+            vocabulary={vocabulary} overlayTarget={overlayTarget} />
         </section>
 
         <AlphabetTutor paused={mirrorPaused} demoMode={demoMode} setDemoMode={setDemoMode} handStatus={handStatus} handSampleRef={handSampleRef} cameraState={cameraState}

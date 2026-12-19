@@ -5,6 +5,12 @@ This is the reference for how tracked hand landmarks become comparable features.
 
 [Project progress](PROGRESS.md) records the V1 to V2 milestones, live tests and outstanding work.
 
+**Decision · 2026-12-19.** Keep wrist centering, palm-width scaling and the
+existing palm axes for both live and reference inputs. The [offline alternatives](BENCHMARK.md#temporary-normalization-experiments)
+remain experimental. For future comparisons, preserve this recipe as a
+fallback and keep actual fingertip relationships and orientation available
+before standardizing segment lengths.
+
 ## Free Practice decision rule
 
 Normalized joints is the primary matcher. It computes the root mean square of
@@ -45,8 +51,28 @@ interrupted, missing, unavailable, unsure, pending and confirmed. A confirmed
 update can repeat a letter. It does not measure correctness. The baseline
 gap counter still uses 150 ms. The second counter uses the reset threshold.
 Mean window size now samples incoming results instead of timer polls.
-Recognition test export v4 records confirmationMs, unsureHoldMs, raw decision
-state and whether the displayed letter was held at each tracker update.
+### Labeled live tests
+
+In development enable Free Practice and expand **Recognition diagnostics**.
+Choose a target, form the pose and press Start or Resume. Each resume creates
+a take. Switching targets, disabling the camera or Free Practice, or hiding
+the tab pauses recording. Pause to export all takes as one JSON. Exporting
+keeps the session. Reset clears it. Leaving Practice or refreshing loses it.
+
+- Version 5 records each take's reference IDs, label, active time and cutoff
+  changes. Observations retain both rankings, raw state, displayed label and
+  hold flag. Labels never reach the matcher. No images or landmarks are saved.
+- Correct, incorrect and unsure percentages count raw confirmed or unsure
+  updates. Longer holds and faster devices contribute more updates. Pending,
+  collecting and unavailable updates are separate. Tracking availability is
+  the share of logged updates outside missing, interrupted or unavailable states.
+- Unknown scores rejection versus a confirmed false accept. Rest is logged
+  without scoring. Neither contributes to letter totals.
+- First hit is measured from Start or Resume to the first correct confirmation,
+  averaged across successful takes only. Recognition continues while paused,
+  so a previously confirmed pose can produce a short delay. Losses count exits
+  from a correct state within a take, including tracking loss.
+- Labels express signer intent. Results alone cannot validate sign formation.
 
 ### Live display
 
@@ -60,6 +86,10 @@ The [live rig](../src/liveHandRig.js) blends wrist position and palm, finger
 and thumb rotations using elapsed display time. Larger corrections converge
 faster than small corrections. These display changes never feed back into
 recognition. Demo poses still apply immediately at the selected video time.
+
+The current export records rankings and decisions. It cannot reconstruct
+the input vectors for a new matcher. Capturing these inputs is proposed for
+Stage 4C.1 and would require a separate opt-in.
 
 ## Shared frame normalization (pipeline-v001)
 
