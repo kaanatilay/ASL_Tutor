@@ -14,13 +14,14 @@ function CameraIcon() {
 
 // Switching pages unmounts the practice page and releases its camera and 3D resources.
 export default function App() {
+  const demoGuard = useRef(null)
   const [page, setPage] = useState('practice')
   return <>
     <nav className="top-navigation" aria-label="Main navigation">
-      <button aria-current={page === 'practice' ? 'page' : undefined} onClick={() => setPage('practice')}>Practice</button>
+      <button aria-current={page === 'practice' ? 'page' : undefined} onClick={() => demoGuard.current ? demoGuard.current(() => setPage('practice')) : setPage('practice')}>Practice</button>
       <button aria-current={page === 'data' ? 'page' : undefined} onClick={() => setPage('data')}>Data preparation</button>
     </nav>
-    {page === 'practice' ? <Practice /> : <RecordingPreparation />}
+    {page === 'practice' ? <Practice /> : <RecordingPreparation demoGuard={demoGuard} />}
   </>
 }
 
@@ -171,7 +172,7 @@ function Practice() {
             vocabulary={vocabulary} overlayTarget={overlayTarget} />
         </section>
 
-        <AlphabetTutor paused={mirrorPaused} demoMode={demoMode} setDemoMode={setDemoMode} handStatus={handStatus} handSampleRef={handSampleRef} cameraState={cameraState}
+        <AlphabetTutor paused={mirrorPaused} demoMode={demoMode} setDemoMode={setDemoMode} handStatus={handStatus} handSampleRef={handSampleRef} cameraState={cameraState} liveVideoRef={videoRef}
           selectedHand={selectedHand} onSelectHand={setSelectedHand} />
       </div>
       <footer>Take your time. Make it your own.</footer>

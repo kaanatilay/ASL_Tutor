@@ -1,9 +1,15 @@
 # ASL Tutor progress
 
-**2026-12-19 · Recognition benchmarks complete. Next up is reference aggregation.**
-Free Practice still uses palm width and the nearest recording for each letter.
-Start with `npm ci` and `npm run dev`.
-A fresh checkout needs a separate local recording library for recognition and demos.
+**2026-12-21 · Milestone 5 complete through 5F.5.** The user accepted
+the current Demo Prep layout. No further redesign or development milestone
+is scheduled. The local workflow runs from recording through approval to
+Practice. Recognition experiments remain separate and paused at 4B.2.
+
+Start with `npm ci` and `npm run dev`. Restore the private recordings and
+demonstrations folders separately on a fresh checkout. See the
+[storage and backup guide](DATA.md#generated-demonstrations-and-backups).
+The V2 hand and pipeline labels describe project checkpoints. The package
+version remains `0.0.0`.
 
 ## From V1 to V2
 
@@ -57,7 +63,54 @@ Rendering FPS covers mirror-on periods. The other rates cover the whole run.
   targets. Keep the original recipe until more signers and negative examples
   can test whether those gains generalize.
 
-## Next decisions
+## Hand V2 and teaching demonstrations
+
+After the December 19 benchmarks, work shifted to hand fidelity and the
+teaching workflow. The recognition matcher still uses palm width and the
+nearest recording for each letter. The display changes do not establish
+improved recognition accuracy.
+
+- **Pose mapping.** Reduced unwanted curl and spacing on straight fingers
+  while retaining intentional spread. Coordinated closure and improved
+  middle finger alignment for both tight fists and relaxed fingertips
+  pointing toward the wrist. Refined thumb motion, palm pad movement,
+  webbing and palm deformation. Webcam feedback supported the finger
+  changes. Small gaps and some skin deformation remain visible.
+- **Demo direction.** Tracking alone was unreliable for hidden thumb
+  positions and precise contact. Reviewed authored A, B and S motions
+  established the initial examples. B uses a diagonal reach across the
+  palm. These animations remain available as fallbacks.
+- **Generation.** Existing timed tracks and new recording saves use the
+  same static demo extraction. A local generator infers pose relationships
+  and approach timing for a five-second V2 animation. M and N informed
+  the under-finger controls for thumb exit and exposure. Inferred contact
+  still requires review. No external generation service is needed.
+
+### Milestone 5 · Completed local workflow
+
+| Checkpoint | Outcome |
+| --- | --- |
+| Preparation through 5D | Reuse the letter wheel, recommend or choose a reference, compare the video with the generated hand, and adjust finger presets, thumb relationships, palm rotation, spacing and closure. |
+| 5E.1 | One editable draft per letter, automatic loading, unsaved-change prompts and checks for changed sources or stale saves. |
+| 5E.2 | Freeze the reviewed animation on approval, preview it separately and archive numbered versions before replacement. |
+| 5E.3 | Practice opens the latest approved motion first. Built-in and reviewed recorded demos remain fallbacks. Draft edits stay separate. |
+| 5F.1 | Shared collapsible file trees preview recording and demo destinations, including preserved versions. |
+| 5F.2 | Select a finger, thumb or palm on the illustrated hand or by menu. Global controls stay visible. |
+| 5F.3 | Individual curl and sideways controls plus five joint adjustments per non-thumb finger. Fine offsets survive changes to the main sliders. |
+| 5F.4 | Seven live movement guides and guidance when spread fades. Manual overrides remain available. |
+| 5F.5 | User accepted the current layout at review. Further layout changes deferred. |
+
+**Verification.** Chrome checks covered saving, reopening, approval,
+replacement and Practice playback. Desktop and narrow layouts were checked.
+Two recordings each of D, M, N and S were swept through the curl range at
+three lateral settings. The largest joint change per percentage step was
+under 2 degrees after refinement. These checks measure continuity only.
+Inspect the full motion for contact, clipping and sign fidelity.
+
+## Open decisions
+
+No next milestone has been approved. The following recognition work remains
+available for discussion when that track resumes.
 
 1. **4C.1 · Reusable evaluation samples, proposed.** Discuss opt-in capture
    of numerical recognition inputs for labeled takes. Keep evaluation data
@@ -65,13 +118,18 @@ Rendering FPS covers mirror-on periods. The other rates cover the whole run.
 2. **4C.2–4C.3 · Reference aggregation.** Compare nearest example, per-letter
    average, representative example and a hybrid using the same normalization.
    Review results before changing the default. Retain individual recordings.
-3. **Tutor demonstrations.** Review framing, playback and pose fidelity,
-   including wrist orientation and thumb contact, while gathering more takes.
-4. **Broader evaluation.** Revisit normalization with varied signers. Check
+3. **Broader evaluation.** Revisit normalization with varied signers. Check
    persistent confusions before adding distinctive features (4D), tuning
    acceptance (4E) or evaluating with independent signers and unknown gestures (4F).
 
 ## Deferred work
+
+- **Demo review.** Numbered archives exist. A history restoration interface
+  and automatic detection of severe overlap are deferred. Save and Approve
+  rely on human review of intended contact and unintended intersections.
+- **Deployment.** Continue local development and testing. Hosting, external
+  storage, accounts and trusted editor permissions require a separate
+  decision. The local editor is not a deployed access-control system.
 - **Deferred stages 2–3.** Revisit exposure, shadows, motion blur and filtering
   if evidence points to tracking quality. Keep current clips and features intact.
   Reprocess from source only if a changed extraction recipe warrants it.
@@ -93,6 +151,7 @@ need visual review.
 
 Run `npm test`, `npm run lint` and `npm run build` from the repository root.
 Use `npm run benchmark` with the local library to compare recognition results.
-At this checkpoint 134 tests passed, lint passed and Vite built with a large
-bundle warning. Update this history at milestone reviews. Keep current values
+At the December 19 checkpoint 134 tests passed. At Milestone 5 completion,
+179 tests passed, lint passed and Vite built with a large bundle warning.
+Update this history at milestone reviews. Keep current values
 in the technical guides so historical numbers stay tied to the run that produced them.

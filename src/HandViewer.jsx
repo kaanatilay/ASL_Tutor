@@ -5,13 +5,18 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { getHandDisplay, HAND_SIDES } from './handPresence'
 import { frameAtTime } from './recordingData.js'
+import { createGesture, createGesturePlayer } from './gestureAnimation.js'
 import { getPalmPose } from './palmPose'
 import { getFingerAngles, getFingerReference, TRACKED_FINGERS, mapFingerBends } from './indexFingerPose'
 import { getCalibrationFeedback } from './calibrationFeedback'
 import { createFingerCalibration, advanceFingerCalibration, cancelFingerCollections } from './fingerCalibration'
 import { createThumbCalibration, getThumbMeasurement, advanceThumbCalibration, getThumbTargets, getThumbFeedback } from './thumbPose'
 
-import { modelSide, thumbForModel, fingerBaseTarget, wristPosition, followRotation, motionBlend } from './liveHandRig.js'
+import {
+  modelSide, thumbForModel, alignExtendedFingers, closeFist, fingerBaseTarget,
+  wristPosition, followRotation, motionBlend, softenPinkyBase, softenThumbWeb,
+  prepareThumbPad, prepareMiddleSurface, prepareWebRelief, placeThumbBesideIndex,
+} from './liveHandRig.js'
 
 // Live mirror and recorded playback share one rig and one palette.
 const MODEL_URL = `${import.meta.env.BASE_URL}models/asl_hand_v2.glb`
@@ -71,7 +76,7 @@ function addRoom(scene) {
 }
 
 export default function HandViewer({ handSampleRef, handStatus = [], cameraState, selectedHand, onSelectHand,
-  demo, onModelReady, sceneOverlay, paused = false }) {
+  demo, onModelReady, sceneOverlay, paused = false, liveVideoRef }) {
   const hostRef = useRef(null)
   const apiRef = useRef(null)
   const [palette, setPalette] = useState(null)
@@ -182,11 +187,13 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
       camera.position.set(0, next === 'straight' ? 2.35 : 3.7, viewDistance)
       controls.update()
     }
-    // Autoplay must wait for the recorded side, even when Right loads last.
+    // Authored gestures mirror a single model. Recorded and live motion
+    // still need independent rigs because either side may appear.
+    const sides = demo?.animation ? ['Right'] : HAND_SIDES
     let loadedRigs = 0
     const createRig = side => {
       // Keep recorded movement relative to its starting position rather than its position in the source image.
-      const demoAnchor = demo?.frames.find(frame => frame.hands.length === 1 &&
+      const demoAnchor = demo?.frames?.find(frame => frame.hands.length === 1 &&
         frame.hands[0].handedness?.[0]?.categoryName === side)?.hands[0]
       const focused = () => focusRef.current === side
       let disposed = false
@@ -199,6 +206,12 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
       let previousLiveMessage = ''
       let fingerJoints = {}
       let thumbJoints = []
+      let thumbRestPosition
+      let animate
+      let currentLetter
+      let updateThumbPad
+      let updateMiddleSurface
+      let updateWebRelief
       const activeHand = side
       const bendAxis = new THREE.Vector3(1, 0, 0)
       let lastTipReadout = -Infinity
@@ -208,6 +221,12 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
         if (disposed) { disposeObjects(gltf.scene); return }
         try {
           model = gltf.scene
+          const handSurface = model.getObjectByName('Hand')
+          softenPinkyBase(handSurface)
+          softenThumbWeb(handSurface)
+          updateThumbPad = prepareThumbPad(handSurface)
+          updateMiddleSurface = prepareMiddleSurface(handSurface)
+          updateWebRelief = prepareWebRelief(handSurface)
           model.traverse(object => {
             if (object.isMesh) object.frustumCulled = false
           })
@@ -241,7 +260,12 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
             const bone = model.getObjectByName(`Thumb_${joint}`)
             return bone?.isBone ? { bone, rest: bone.quaternion.clone() } : null
           })
-          if (++loadedRigs === HAND_SIDES.length) setReady(true)
+          thumbRestPosition = thumbJoints[0]?.bone.position.clone()
+          if (demo?.animation) {
+            // Leave space for extended fingertips above and playback below.
+            placement.position.y -= .48
+          }
+          if (++loadedRigs === sides.length) setReady(true)
         } catch {
           setFailed(true)
           setStatus('The hand model could not be displayed. Check the exported GLB and reload.')
@@ -254,6 +278,28 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
       })
 
       const tick = delta => {
+        // Authored playback shares the visible skin controls but has no
+        // input from the camera, recognition, or a recorded video clock.
+        if (demo?.animation) {
+          if (!placement || !thumbRestPosition) return
+          if (currentLetter !== demo.animation.current) {
+            currentLetter = demo.animation.current
+            // Switching mid-gesture must not carry over a thumb offset.
+            // Preparation passes an in-memory definition. Tutor letters still
+            // resolve through the authored library. Mirror the camera yaw by
+            // rotating the rig oppositely, leaving orbit and reset available.
+            const generated = typeof currentLetter === 'object'
+            placement.rotation.y = generated ? -currentLetter.yawRad : 0
+            const compile = generated ? createGesturePlayer : createGesture
+            animate = compile(currentLetter, fingerJoints, thumbJoints, thumbRestPosition)
+          }
+          placement.scale.x = Math.abs(placement.scale.x) * (selectionRef.current === 'Left' ? 1 : -1)
+          animate(demo.clock.current)
+          updateThumbPad?.(thumbJoints[0].bone.quaternion)
+          updateMiddleSurface?.(fingerJoints)
+          updateWebRelief?.(fingerJoints.Index[0])
+          return
+        }
         // Use the source video clock so pause and seek pose the same recorded frame.
         const now = performance.now()
         const video = demo?.videoRef.current
@@ -300,7 +346,7 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
             const tracked = []
             // Each finger owns its calibration and bone targets. An unclear
             // finger holds its pose without blocking the other three fingers.
-            for (const finger of TRACKED_FINGERS) {
+            const fingers = TRACKED_FINGERS.map(finger => {
               const joints = fingerJoints[finger]
               const calibration = fingerCalibrationRef.current[activeHand][finger]
               const reference = getFingerReference(sample, pose.rotation, finger)
@@ -308,11 +354,16 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
               feedbackAngles[finger] = angles
               if (!demo) advanceFingerCalibration(calibration, { angles, reference, timestamp: sample.timestamp, now })
               const bends = mapFingerBends(angles, calibration.neutral)
+              return { finger, joints, angles, reference, bends }
+            })
+            // Use the same group correction for live and recorded targets.
+            const targets = closeFist(alignExtendedFingers(fingers, sample.worldLandmarks, reflection))
+            for (const { finger, joints, angles, reference, bends, fistTurn } of targets) {
               if (bends) {
                 tracked.push(finger)
                 joints.forEach(({ bone, rest }, i) => {
                   const target = i === 0
-                    ? fingerBaseTarget(rest, reference, reflection, bends[i])
+                    ? fingerBaseTarget(rest, reference, reflection, bends[i], fistTurn)
                     : rest.clone().multiply(new THREE.Quaternion().setFromAxisAngle(bendAxis, bends[i]))
                   followRotation(bone.quaternion, target, delta, jointChannel)
                 })
@@ -326,6 +377,7 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
                 } : null)
               }
             }
+            updateMiddleSurface?.(fingerJoints)
             // Keep folded thumb directions in the palm frame. Calibration only
             // removes small resting differences near the open pose.
             const thumbAvailable = thumbJoints.length === 3 && thumbJoints.every(Boolean)
@@ -333,9 +385,27 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
             const modelThumb = thumbForModel(thumbMeasurement)
             const thumbCalibration = thumbCalibrationRef.current[activeHand]
             if (!demo) advanceThumbCalibration(thumbCalibration, { measurement: thumbMeasurement, timestamp: sample.timestamp, now })
-            const nextThumbTargets = thumbAvailable ? getThumbTargets(modelThumb, thumbForModel(thumbCalibration.neutral), thumbJoints.map(joint => joint.rest)) : null
-            if (nextThumbTargets) thumbJoints.forEach(({ bone }, i) =>
-              followRotation(bone.quaternion, nextThumbTargets[i], delta, jointChannel))
+            // The landmarks use the original frame dimensions, independent of
+            // preview sizing, zoom or the viewer's orbit camera.
+            const source = demo ? video : liveVideoRef?.current
+            const nextThumbTargets = thumbAvailable ? getThumbTargets(modelThumb, thumbForModel(thumbCalibration.neutral),
+              thumbJoints.map(joint => joint.rest), {
+                landmarks: sample.landmarks, rotation: pose.rotation, reflection,
+                width: source?.videoWidth, height: source?.videoHeight,
+              }) : null
+            if (nextThumbTargets) {
+              const placementTarget = placeThumbBesideIndex(nextThumbTargets, sample.worldLandmarks,
+                fingers[0].bends?.[1], thumbRestPosition, targets, pose.rotation)
+              const root = thumbJoints[0].bone
+              // Use the live joint's slow rate even when the attachment
+              // moves without a rotation. Demo seeks apply the exact pose.
+              if (demo) root.position.copy(placementTarget.position)
+              else root.position.lerp(placementTarget.position, motionBlend(delta, THREE.MathUtils.degToRad(5), 'joint'))
+              thumbJoints.forEach(({ bone }, i) =>
+                followRotation(bone.quaternion, placementTarget.rotations[i], delta, jointChannel))
+              updateThumbPad?.(root.quaternion)
+            }
+            updateWebRelief?.(fingerJoints.Index[0])
             message = `Live ${activeHand.toLowerCase()} palm + ${tracked.length}/4 fingers · ${!thumbAvailable ? 'Thumb bones missing' : nextThumbTargets ? 'Thumb tracking' : 'Thumb unclear; holding pose'}`
 
           }
@@ -382,12 +452,12 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
         dispose: () => { disposed = true },
       }
     }
-    const rigs = HAND_SIDES.map(createRig)
+    const rigs = sides.map(createRig)
     apiRef.current = {
       reset: () => applyView(currentView), view: applyView,
       zoom: factor => {
         const offset = camera.position.clone().sub(controls.target)
-        offset.setLength(THREE.MathUtils.clamp(offset.length() * factor, 5, 19))
+        offset.setLength(THREE.MathUtils.clamp(offset.length() * factor, controls.minDistance, controls.maxDistance))
         camera.position.copy(controls.target).add(offset)
         controls.update()
       },
@@ -419,7 +489,7 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
       renderer.dispose()
       renderer.domElement.remove()
     }
-  }, [handSampleRef, demo])
+  }, [handSampleRef, demo, liveVideoRef])
 
   useEffect(() => {
     if (import.meta.env.DEV && !demo) apiRef.current?.pause(paused)
@@ -442,7 +512,7 @@ export default function HandViewer({ handSampleRef, handStatus = [], cameraState
   }
 
   return <section className="hand-viewer-card" aria-labelledby="hand-viewer-title">
-    <div className="viewer-heading"><h2 id="hand-viewer-title">{demo ? 'Demonstration in 3D' : 'Your hand in 3D'}</h2><span>{demo ? 'Recorded motion' : 'Live palm'}</span></div>
+    <div className="viewer-heading"><h2 id="hand-viewer-title">{demo ? 'Demonstration in 3D' : 'Your hand in 3D'}</h2><span>{demo?.animation ? 'Animated motion' : demo ? 'Recorded motion' : 'Live palm'}</span></div>
     <div className="viewer-toolbar">
       <div className="viewer-controls" aria-label="3D preview controls">
         <button aria-label="Zoom in" disabled={!ready || failed} onClick={() => apiRef.current?.zoom(0.85)}>+</button>

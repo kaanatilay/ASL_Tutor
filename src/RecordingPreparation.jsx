@@ -16,7 +16,7 @@ function angleAt(event) {
     event.clientX - bounds.left - bounds.width / 2) * 180 / Math.PI
 }
 
-function LetterWheel({ rotation, setRotation, selectedIndex }) {
+function LetterWheel({ rotation, setRotation, selectedIndex, commit = setRotation }) {
   const drag = useRef(null)
 
   // Take the shortest angle between pointer samples so crossing ±180° stays smooth.
@@ -30,7 +30,7 @@ function LetterWheel({ rotation, setRotation, selectedIndex }) {
 
   function finish(event) {
     if (drag.current?.id !== event.pointerId) return
-    setRotation(Math.round(drag.current.rotation / step) * step)
+    commit(Math.round(drag.current.rotation / step) * step)
     drag.current = null
   }
 
@@ -49,7 +49,7 @@ function LetterWheel({ rotation, setRotation, selectedIndex }) {
         const directions = { ArrowRight: -1, ArrowDown: -1, ArrowLeft: 1, ArrowUp: 1 }
         if (!(event.key in directions) || drag.current) return
         event.preventDefault()
-        setRotation(current => current + directions[event.key] * step)
+        commit(rotation + directions[event.key] * step)
       }}>
       <div className="recording-wheel-ring" aria-hidden="true" style={{ transform: `rotate(${rotation}deg)` }}>
         {Array.from(alphabet, (letter, index) => {
@@ -204,16 +204,31 @@ function RecordingPreview({ recording, letter }) {
   </>
 }
 
-export default function RecordingPreparation() {
+export default function RecordingPreparation({ demoGuard }) {
   const [section, setSection] = useState('recordings')
   const [rotation, setRotation] = useState(0)
+  // Keep the demo wheel mounted during a drag. Only its recording library
+  // changes with the selected letter, independently of the Recordings wheel.
   const [demoRotation, setDemoRotation] = useState(0)
+  // Preview the wheel during a drag, but leave the editor mounted until
+  // the user releases it and resolves any unsaved changes.
+  const [dragRotation, setDragRotation] = useState(null)
+  const wheelRotation = dragRotation ?? demoRotation
+  function leaveDemo(action) {
+    if (demoGuard.current) demoGuard.current(action)
+    else action()
+  }
+  function commitLetter(next) {
+    setDragRotation(null)
+    if ((Math.round(next / step) - Math.round(demoRotation / step)) % 26) leaveDemo(() => setDemoRotation(next))
+    else setDemoRotation(next)
+  }
+  const demoIndex = ((-Math.round(demoRotation / step) % 26) + 26) % 26
   const [recording, setRecording] = useState(null)
   const [opening, setOpening] = useState(false)
   const [openMessage, setOpenMessage] = useState('')
   const filePicker = useRef(null)
   const selectedIndex = ((-Math.round(rotation / step) % 26) + 26) % 26
-  const demoIndex = ((-Math.round(demoRotation / step) % 26) + 26) % 26
 
   // Object URLs let the browser play the local file and are released after replacement.
   useEffect(() => {
@@ -240,14 +255,12 @@ export default function RecordingPreparation() {
   return <main className="homepage data-page">
     <h1>Data preparation</h1>
     <div className="recording-file-tabs annotation-panel" role="group" aria-label="Data preparation sections">
-      <button type="button" aria-pressed={section === 'recordings'} onClick={() => setSection('recordings')}>Recordings</button>
+      <button type="button" aria-pressed={section === 'recordings'} onClick={() => leaveDemo(() => setSection('recordings'))}>Recordings</button>
       <button type="button" aria-pressed={section === 'demos'} onClick={() => setSection('demos')}>Demonstrations</button>
     </div>
-    <div className="data-controls recording-setup">
-      {section === 'demos'
-        ? <LetterWheel key="demo" rotation={demoRotation} setRotation={setDemoRotation} selectedIndex={demoIndex} />
-        : <LetterWheel key="recording" rotation={rotation} setRotation={setRotation} selectedIndex={selectedIndex} />}
-      {section === 'recordings' && <div className="data-actions recording-upload">
+    {section === 'recordings' && <div className="data-controls recording-setup">
+      <LetterWheel rotation={rotation} setRotation={setRotation} selectedIndex={selectedIndex} />
+      <div className="data-actions recording-upload">
         <button type="button" disabled={opening} onClick={() => filePicker.current.click()}>Upload recording</button>
         <button type="button" disabled={opening || typeof window.showDirectoryPicker !== 'function'}
           onClick={openRecording} title="Choose the recording ID folder">Open draft</button>
@@ -260,10 +273,14 @@ export default function RecordingPreparation() {
           event.target.value = ''
         }} />
         {recording && <span className="recording-file-name">{recording.file.name}</span>}
-      </div>}
-    </div>
-    {openMessage && <p role="status">{openMessage}</p>}
-    {section === 'demos' && <DemonstrationPreparation key={demoIndex} letter={alphabet[demoIndex]} />}
+      </div>
+    </div>}
+    {section === 'recordings' && openMessage && <p role="status">{openMessage}</p>}
+    {section === 'demos' && <section className="demo-preparation" aria-label="Demo preparation">
+      <LetterWheel rotation={wheelRotation} setRotation={setDragRotation} commit={commitLetter}
+        selectedIndex={((-Math.round(wheelRotation / step) % 26) + 26) % 26} />
+      <DemonstrationPreparation demoGuard={demoGuard} key={demoIndex} letter={alphabet[demoIndex]} />
+    </section>}
     {recording && <div hidden={section !== 'recordings'}>
       <RecordingPreview key={recording.url} recording={recording} letter={alphabet[selectedIndex]} />
     </div>}

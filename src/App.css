@@ -236,6 +236,10 @@ footer { text-align: center; margin-top: 28px; font-size: 12px; color: #7b909b; 
 .tutor-panel { min-width: 0; }
 .tutor-heading { flex-wrap: wrap; }
 .tutor-switch { white-space: nowrap; }
+.demo-source { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.demo-source button { border: 1px solid #dce8ee; border-radius: 14px; background: #f3f8fb; color: #315970; padding: 6px 10px; font-size: .78rem; }
+.demo-source button[aria-pressed="true"] { background: #214969; color: white; }
+.demo-source label { margin-left: auto; }
 .tutor-panel .alphabet-grid { margin-top: 14px; }
 .tutor-panel .hand-viewer-card { padding: 0; border: 0; box-shadow: none; }
 .hand-viewer-card .hand-room { flex: none; height: clamp(300px, 38vw, 450px); margin-top: 8px; }

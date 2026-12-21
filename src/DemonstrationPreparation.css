@@ -1,0 +1,124 @@
+/* Keep the two independent playback surfaces aligned on desktop. */
+.demo-preparation {
+  --stage: clamp(340px, 36vw, 445px);
+  display: grid; grid-template-columns: 242px minmax(0, 1fr); gap: 16px;
+}
+.demo-preparation > .recording-wheel-area { width: 100%; text-align: center; }
+.demo-preparation .recording-wheel { max-width: 218px; margin: auto; }
+.demo-preparation .recording-wheel-ring span { font-size: .76rem; }
+.demo-preparation .recording-wheel-help { font-size: .8rem; }
+.demo-pair, .demo-evidence, .demo-setup ~ p { grid-column: 1 / -1; }
+.demo-setup, .demo-reference, .demo-evidence, .demo-placeholder {
+  border: 1px solid #dce8ee; border-radius: 18px; background: white; padding: 16px; min-width: 0;
+}
+.demo-setup { display: flex; flex-wrap: wrap; align-items: end; align-content: center; gap: 16px; padding: 24px; }
+.demo-setup h2, .demo-setup p { flex-basis: 100%; }
+.demo-setup h2 { font-size: 20px; }
+.demo-setup label { display: grid; gap: 5px; font-size: 13px; font-weight: 600; min-width: 0; }
+.demo-setup select, .demo-setup button {
+  height: 40px; border: 1px solid #cbdde5; background: white; color: #294a5c;
+  font: inherit; font-size: 14px; padding: 0 12px; border-radius: 9px; max-width: 100%;
+}
+.demo-setup .demo-create { background: #246f76; color: white; border-color: #246f76; font-weight: 600; }
+.demo-setup .demo-create:hover:enabled { background: #195960; }
+.demo-setup :disabled { cursor: default; opacity: .55; }
+.demo-preparation > p { margin: 12px 0; }
+.demo-pair { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.demo-reference { display: flex; flex-direction: column; padding: 10px; }
+.demo-reference p, .demo-setup p, .demo-evidence p { color: #476478; font-size: 13px; }
+.demo-reference .inspection-stage { margin-top: auto; }
+.demo-reference > div:last-child { margin-top: auto; }
+.demo-reference video, .demo-pair .hand-viewer-card .hand-room { height: var(--stage); }
+.demo-reference video { padding-bottom: 85px; }
+.demo-placeholder { display: grid; align-content: center; text-align: center; background: #f1f8fa; border-style: dashed; }
+.demo-placeholder p { font-size: 14px; color: #496578; }
+.demo-evidence h3 { font-size: 16px; }
+.adjustment-title, .palm-adjustment { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.adjustment-title { justify-content: space-between; margin-bottom: 4px; }
+.demo-evidence button, .demo-evidence select {
+  color: #294a5c; border: 1px solid #cbdde5; border-radius: 9px; background: #fff;
+  font: inherit; font-size: 14px; padding: 8px 12px; min-width: 0;
+}
+.demo-evidence button { background: #edf7f6; color: #195960; }
+.demo-evidence button:disabled { opacity: .6; cursor: default; background: white; }
+/* Keep the illustration fixed while the settings on its right change. */
+.part-editor { display: grid; grid-template-columns: minmax(190px, 28%) minmax(0, 1fr); gap: 24px; align-items: start; margin: 16px 0; padding-bottom: 16px; border-bottom: 1px solid #dce8ee; }
+.hand-selector { display: grid; justify-items: center; gap: 10px; border-radius: 14px; padding: 12px; background: radial-gradient(ellipse at center, #fff, #edf5f8); }
+.hand-selector svg { height: 228px; max-width: 100%; filter: drop-shadow(0 4px 3px #23546620); }
+.hand-selector g { cursor: pointer; outline: none; }
+.part-outline { fill: #c3d7e1; stroke: #7799ab; stroke-width: 1.25; transition: fill .12s; }
+.hand-selector g:hover .part-outline { fill: #b3e4d2; stroke: #36977a; }
+.hand-selector g[aria-pressed="true"] .part-outline { fill: #57d49a; stroke: #137850; stroke-width: 2; }
+.hand-selector g:focus-visible .part-outline { stroke: #123957; stroke-width: 4; }
+.hand-selector select { width: min(100%, 192px); }
+.part-settings { min-width: 0; padding: 12px 0; }
+.part-settings .adjustment-title { margin-bottom: 16px; }
+.part-pose { display: grid; gap: 6px; max-width: 360px; }
+.part-hint { margin: 18px 0 0; }
+.finger-sliders { margin-top: 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 18px; margin-bottom: 8px; }
+.finger-slider { display: grid; align-items: center; grid-template-columns: 1fr auto auto; gap: 6px 10px; }
+.finger-slider output { color: #195960; font-size: 14px; font-variant-numeric: tabular-nums; }
+.finger-slider input { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: #246f76; }
+.finger-slider div { grid-column: 1 / -1; display: flex; justify-content: space-between; font-size: 12px; color: #476478; }
+.thumb-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 14px; }
+.thumb-fields label { display: grid; gap: 5px; min-width: 0; }
+.thumb-adjustments p { margin-top: 10px; }
+.tip-exposure { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 14px; }
+.tip-exposure input { flex: 1; min-width: 100px; accent-color: #246f76; }
+.tip-exposure output { width: 46px; text-align: right; font-variant-numeric: tabular-nums; }
+.demo-evidence label { font-size: 14px; font-weight: 600; }
+.demo-evidence small { color: #19696a; background: #def4ee; border-radius: 6px; padding: 2px 5px; }
+.palm-adjustment input { flex: 1; min-width: 100px; accent-color: #246f76; }
+.palm-adjustment output { width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
+.demo-evidence > p + h3 { margin-top: 20px; }
+.demo-evidence dl { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 10px 0 0; }
+.demo-evidence dt { font-size: 12px; color: #547083; }
+.demo-evidence dd { margin: 0; font-size: 14px; font-weight: 600; }
+.demo-evidence dd::first-letter { text-transform: uppercase; }
+.demo-review-notes { margin-top: 14px; padding: 10px 14px; background: #fff6e2; border-radius: 10px; font-size: 14px; color: #704811; }
+.demo-review-notes ul { margin: 0; padding-left: 18px; }
+@media (max-width: 790px) {
+  .demo-pair { grid-template-columns: minmax(0, 1fr); }
+  .demo-reference p { margin-bottom: 8px; }
+}
+@media (max-width: 600px) {
+  .demo-preparation { grid-template-columns: minmax(0, 1fr); }
+  .demo-setup { padding: 14px; gap: 10px; }
+  .part-editor { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .hand-selector svg { height: 208px; }
+  .demo-setup button, .demo-evidence select { padding-inline: 6px; font-size: 13px; }
+  .palm-adjustment label, .tip-exposure label { flex-basis: 100%; }
+}
+
+.demo-controls { grid-column: 1 / -1; min-width: 0; margin: 0; padding: 0; border: none; }
+.demo-confirm { margin: auto; max-width: min(440px, 90vw); padding: 24px; border: 0; border-radius: 16px; color: #294a5c; }
+.demo-confirm::backdrop { background: #153c5059; }
+.demo-confirm p { margin: 12px 0 20px; }
+.demo-confirm > button { padding: 10px 14px; margin: 4px; border-radius: 9px; border: 1px solid #cbdde5; background: white; color: inherit; }
+.demo-confirm > button:first-of-type { background: #246f76; color: white; }
+
+.approval-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; width: 100%; padding-top: 14px; border-top: 1px solid #dce8ee; }
+.approval-row span { font-weight: 600; color: #195960; }
+.approval-row small { color: #476478; }
+.approval-preview { width: min(620px, 94vw); max-width: 94vw; }
+.approval-preview .hand-room { height: min(48vh, 440px); }
+
+/* Keep the whole-finger controls visible; individual angles share the same
+   layout when expanded and stack when the available panel is narrow. */
+.digit-controls, .digit-fine { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 16px 22px; margin-top: 18px; }
+.digit-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 800px) {
+  .digit-controls { grid-template-columns: minmax(0, 1fr); }
+}
+.digit-range { display: grid; grid-template-columns: 66px minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; min-width: 0; }
+.finger-guide { width: 100%; grid-row: 1 / 4; background: #eff6f8; border-radius: 12px; }
+.digit-range input, .digit-range small { grid-column: 2 / -1; }
+.digit-controls details { grid-column: 1 / -1; }
+.digit-controls .spread-hint { padding: 8px 12px; border-radius: 8px; background: #edf7f6; color: #195960; }
+.digit-range input { width: 100%; margin: 0; accent-color: #246f76; }
+.digit-range output { color: #195960; font-variant-numeric: tabular-nums; }
+.demo-evidence .digit-range small { display: flex; justify-content: space-between; font-weight: 400; background: transparent; color: #476478; padding: 0; }
+.digit-controls details { border-block: 1px solid #dce8ee; padding: 12px 0; }
+.digit-controls summary { cursor: pointer; color: #195960; font-size: 14px; font-weight: 600; }
+.digit-fine button { place-self: center end; }
+.digit-controls details p { margin: 14px 0 0; }

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "benchmark": "node tools/benchmark.js",
+    "demo:features": "node tools/demoFeatures.js",
     "test": "node --test",
     "dev": "vite",
     "build": "vite build",

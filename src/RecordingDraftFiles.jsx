@@ -1,3 +1,6 @@
+import FileTree from './FileTree.jsx'
+import { demoFeatureName, extractDemoFeatures } from './demoFeatures.js'
+import { counterName } from './recordingDraft.js'
 import { useEffect, useRef, useState } from 'react'
 import { buildDraft } from './recordingDraft.js'
 import { generateRecordingFeatures, recordingFeatureFile } from './recordingFeatures.js'
@@ -30,6 +33,16 @@ export default function RecordingDraftFiles({ recording, result, duration, recor
   const features = generated?.result === result ? generated.features : null
   const featureFile = features && draft ? recordingFeatureFile(draft, features) : null
 
+  // A reopened recording can be saved under another letter. Its destination
+  // may be new, so do not claim an existing file will be overwritten.
+  const status = recordingId ? 'Create or update' : 'Will create'
+  const files = [
+    { name: sourceName, status: recordingId ? 'Keep or create' : 'Will create' },
+    ...['metadata.json', 'annotation.json', 'landmarks.json'].map(name => ({ name, status })),
+    ...(featureFile ? [{ name: 'features.json', status }] : []),
+    ...(draft && prepared.hasDemo ? [{ name: demoFeatureName, status }] : []),
+  ]
+
   function generate() {
     setFeatureError('')
     try {
@@ -57,8 +70,10 @@ export default function RecordingDraftFiles({ recording, result, duration, recor
   // Preview the actual export objects. Ignore a hash result if the example changed meanwhile.
   useEffect(() => {
     let current = true
-    buildDraft(recording.file, id, duration, result).then(value => {
-      if (current) setPrepared({ result, id, draft: value })
+    buildDraft(recording.file, id, duration, result).then(async value => {
+      // Mirror the automatic demo export even when recognition is off.
+      const { features: demo } = await extractDemoFeatures(value)
+      if (current) setPrepared({ result, id, draft: value, hasDemo: Boolean(demo) })
     }).catch(error => {
       if (current) setMessage(`Could not prepare files: ${error.message}`)
     })
@@ -109,18 +124,13 @@ export default function RecordingDraftFiles({ recording, result, duration, recor
     <RecordingFeaturePreview result={result} features={features} generate={generate} error={featureError} />
     <section className="annotation-panel" aria-label="Recording files">
     <h2>Recording files</h2>
-    <p><strong>Destination</strong></p>
-    <pre className="recording-file-tree" aria-label="Files to be saved">{[
-      'data/recordings/',
-      `└── ${result.letter}/`,
-      `    └── ${folderLabel}/`,
-      `        ├── ${sourceName}`,
-      '        ├── metadata.json',
-      '        ├── annotation.json',
-      featureFile ? '        ├── landmarks.json' : '        └── landmarks.json',
-      ...(featureFile ? ['        └── features.json'] : []),
-    ].join('\n')}</pre>
-    <p>Save draft creates the folders shown above if needed.</p>
+    <FileTree title="Save draft files" root="data/recordings/" expanded entries={[
+      ...(!recordingId ? [{ name: counterName, status: 'Reserve ID' }] : []),
+      { name: result.letter + '/', children: [{ name: folderLabel + '/', children: files }] },
+    ]}>
+      {recordingId && !featureFile && <p>Saving changed marks or tracking removes outdated recognition features.</p>}
+      {recordingId && draft && !prepared.hasDemo && <p>Saving without a usable target removes previous demo measurements.</p>}
+    </FileTree>
     <div className="recording-file-tabs" role="group" aria-label="File to preview">
       {tabs.map(([id, label]) => <button key={id} type="button" aria-pressed={active === id}
         onClick={() => setActive(id)}>{id === 'video' && draft ? draft.metadata.video.filename : label}</button>)}

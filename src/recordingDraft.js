@@ -1,4 +1,5 @@
 import { TRACKER, validateRecording } from './recordingData.js'
+import { demoFeatureName, extractDemoFeatures } from './demoFeatures.js'
 
 const shortIdPattern = /^rec-(\d{5,})$/
 const idPattern = /^rec-(?:\d{5,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/
@@ -111,7 +112,7 @@ export async function openDraft(folder) {
     throw new Error('The source video does not match the draft fingerprint.')
   }
   const file = new File([savedVideo], source.originalName, { type: savedVideo.type })
-  return { file, recordingId: id, result: { letter: annotation.letter, start: startMs / 1000,
+  return { file, recordingId: id, inputs: { metadata, annotation, landmarks }, result: { letter: annotation.letter, start: startMs / 1000,
     end: endMs / 1000, pose: targetPoseMs === null ? null : targetPoseMs / 1000, frames: landmarks.frames } }
 }
 
@@ -127,13 +128,33 @@ async function writeFile(folder, name, data) {
   }
 }
 
+// Rebuild only the demo sidecar after openDraft has verified the video and
+// track. Comparison also detects damaged, outdated or manually edited files.
+export async function refreshDemoFeatures(folder, letter, write = false) {
+  const { inputs } = await openDraft(folder)
+  if (inputs.metadata.letter !== letter) throw new Error('Recording label does not match its folder.')
+  const { features, reason } = await extractDemoFeatures(inputs)
+  let existing
+  try {
+    existing = await (await (await folder.getFileHandle(demoFeatureName)).getFile()).text()
+  } catch (error) {
+    if (error.name !== 'NotFoundError') throw error
+  }
+  if (!features) return { status: existing === undefined ? 'skipped' : 'invalid', reason }
+  const contents = json(features)
+  if (existing === contents) return { status: 'current' }
+  if (write) await writeFile(folder, demoFeatureName, contents)
+  return { status: existing === undefined ? 'missing' : 'outdated' }
+}
+
 export async function saveDraft(root, draft) {
   const { file, metadata, annotation, landmarks, features } = draft
+  const { features: demo } = await extractDemoFeatures(draft)
   const letterFolder = await root.getDirectoryHandle(metadata.letter, { create: true })
   const folder = await letterFolder.getDirectoryHandle(metadata.recordingId, { create: true })
   const previous = new Map()
   const featureName = 'features.json'
-  for (const name of [...jsonNames, featureName]) {
+  for (const name of [...jsonNames, featureName, demoFeatureName]) {
     try {
       previous.set(name, await (await folder.getFileHandle(name)).getFile())
     } catch (error) {
@@ -172,6 +193,15 @@ export async function saveDraft(root, draft) {
       // Features from a previous interval or track must not follow the updated draft.
       await folder.removeEntry(featureName)
       written.push(featureName)
+    }
+    // Demo extraction follows the track even if recognition export is off.
+    // Include the sidecar in the same rollback as the other draft files.
+    if (demo) {
+      await writeFile(folder, demoFeatureName, json(demo))
+      written.push(demoFeatureName)
+    } else if (previous.has(demoFeatureName)) {
+      await folder.removeEntry(demoFeatureName)
+      written.push(demoFeatureName)
     }
   } catch (error) {
     try {

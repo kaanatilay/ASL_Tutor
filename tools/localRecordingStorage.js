@@ -1,9 +1,12 @@
+import { approveDemo, demoInventory, readApprovedDemo, readDemoDraft, saveDemoDraft } from './demoDraftStorage.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { nextRecordingId, openDraft, reserveRecordingId, saveDraft } from '../src/recordingDraft.js'
 import { generateRecordingFeatures, recordingFeatureFile } from '../src/recordingFeatures.js'
 import { rightHandReference } from '../src/freeRecognition.js'
+import { demoFeatureName, extractDemoFeatures } from '../src/demoFeatures.js'
+import { generateDemo } from '../src/demoGenerator.js'
 
 async function statIfPresent(path) {
   try {
@@ -21,7 +24,7 @@ function missing(name) {
 }
 
 // Match the folder operations already used by draft validation and saving.
-function folderAt(path) {
+export function folderAt(path) {
   async function entryPath(name) {
     if (!name || basename(name) !== name || name === '.' || name === '..' || /[\\/:]/.test(name)) {
       throw new Error('Invalid recording file or folder name.')
@@ -33,6 +36,12 @@ function folderAt(path) {
   return {
     name: basename(path),
     kind: 'directory',
+    // Archive numbering needs all occupied names, including files. Keep
+    // the existing directory-only iterator for recording discovery.
+    async entryNames() {
+      if (!(await statIfPresent(path))?.isDirectory()) throw missing(basename(path))
+      return readdir(path)
+    },
     async *values() {
       if (!await statIfPresent(path)) return
       for (const entry of await readdir(path, { withFileTypes: true })) {
@@ -70,6 +79,11 @@ function folderAt(path) {
         },
       }
     },
+    // History files are append-only. Exclusive creation fails if the
+    // destination already exists, even after a concurrent filesystem change.
+    async writeNewFile(name, bytes) {
+      await writeFile(await entryPath(name), bytes, { flag: 'wx' })
+    },
     async removeEntry(name) {
       await rm(await entryPath(name))
     },
@@ -89,8 +103,47 @@ async function demoRecording(root, letter, id) {
   return { ...draft, revision }
 }
 
+// Check the saved measurements against the validated source. Preview requests
+// never repair files or change the approved demonstration.
+async function preparationTake(root, letter, id) {
+  const draft = await demoRecording(root, letter, id)
+  const { features, reason } = await extractDemoFeatures(draft.inputs)
+  const { start, end, pose } = draft.result
+  const take = { id, revision: draft.revision, result: { letter, start, end, pose } }
+  if (!features) return { take: { ...take, reason } }
+  const folder = await (await root.getDirectoryHandle(letter)).getDirectoryHandle(id)
+  let saved
+  try {
+    const file = await (await folder.getFileHandle(demoFeatureName)).getFile()
+    saved = JSON.parse(await file.text())
+  } catch (error) {
+    if (error.name !== 'NotFoundError' && !(error instanceof SyntaxError)) throw error
+  }
+  if (JSON.stringify(saved) !== JSON.stringify(features)) {
+    return { take: { ...take, reason: 'Demo measurements are missing or outdated. Re-save this recording in Recordings.' } }
+  }
+  const { sampleCount, excludedCount, hands } = saved.keyPoses[0]
+  return { features: saved, take: { ...take, sourceRevision: saved.sourceRevision, sampleCount, excludedCount, deviation: hands[0].palm.maxDeviationDeg } }
+}
+
+// Prefer complete, stable target windows. A bad recording stays selectable
+// for diagnosis without blocking the rest of the letter's library.
+async function preparationList(root, letter, ids) {
+  const takes = []
+  for (const id of ids.sort()) {
+    try {
+      takes.push((await preparationTake(root, letter, id)).take)
+    } catch (error) {
+      takes.push({ id, reason: error.message })
+    }
+  }
+  const eligible = takes.filter(take => !take.reason)
+  eligible.sort((a, b) => a.excludedCount - b.excludedCount || b.sampleCount - a.sampleCount || a.deviation - b.deviation)
+  return { takes, recommended: eligible[0]?.id ?? null }
+}
+
 // Approval records reference the exact reviewed clip and track by their revision.
-async function demonstrationRequest(root, req, url, res, send) {
+async function demonstrationRequest(root, data, req, url, res, send) {
   const letter = url.searchParams.get('letter') ?? ''
   const id = url.searchParams.get('id')
   if (!/^[A-Z]$/.test(letter) || (id !== null && !/^rec-(?:\d{5,}|[0-9a-f-]{36})$/.test(id))) {
@@ -98,12 +151,23 @@ async function demonstrationRequest(root, req, url, res, send) {
   }
   const approvalName = `.demo-${letter}.json`
   if (req.method === 'GET' && !id) {
+    // Practice needs only the frozen motion. Do not enumerate recordings
+    // or send the editor's source metadata and draft settings to the player.
+    if (url.searchParams.has('playback')) {
+      const { approved, approvalError } = await readApprovedDemo(data, letter)
+      if (approvalError) return send(409, { error: approvalError })
+      return send(200, approved ? { animation: approved.animation, version: approved.version } : { animation: null })
+    }
     const takes = []
     for await (const entry of root.values()) {
       if (entry.name !== letter) continue
       for await (const folder of entry.values()) {
         if (/^rec-(?:\d{5,}|[0-9a-f-]{36})$/.test(folder.name)) takes.push(folder.name)
       }
+    }
+    if (url.searchParams.has('prepare')) {
+      const library = await preparationList(root, letter, takes)
+      return send(200, { ...library, ...await readDemoDraft(data, letter), ...await demoInventory(data, letter) })
     }
     let approval = null
     try {
@@ -114,6 +178,22 @@ async function demonstrationRequest(root, req, url, res, send) {
     return send(200, { takes: takes.sort(), approval })
   }
   if (!id || !['GET', 'POST'].includes(req.method)) return send(405, { error: 'Unsupported request.' })
+  const saving = req.method === 'POST' && url.searchParams.has('draft')
+  if (req.method === 'POST' && url.searchParams.has('approveDraft')) {
+    const { take } = await preparationTake(root, letter, id)
+    if (take.reason) return send(409, { error: take.reason })
+    return approveDemo(data, letter, take, url.searchParams, send)
+  }
+  if (saving || (req.method === 'GET' && url.searchParams.has('generate'))) {
+    const { take, features } = await preparationTake(root, letter, id)
+    if (take.reason) return send(409, { error: take.reason })
+    if (url.searchParams.get('revision') !== take.revision) {
+      return send(409, { error: 'The recording changed. Reload the references before generating.' })
+    }
+    const generated = generateDemo(features)
+    if (saving) return saveDemoDraft(data, letter, req, generated, take.revision, send)
+    return send(200, generated)
+  }
   const draft = await demoRecording(root, letter, id)
   if (req.method === 'POST') {
     if (url.searchParams.get('revision') !== draft.revision) return send(409, { error: 'This recording changed. Preview it again before approving.' })
@@ -230,8 +310,8 @@ export function localRecordingStorage(projectRoot) {
           // The proposal reads the counter without creating files or directories.
           await statIfPresent(data)
           if (url.pathname === demoRoute) {
-            if (req.method !== 'POST') return demonstrationRequest(root, req, url, res, send)
-            const write = queue.then(() => demonstrationRequest(root, req, url, res, send))
+            if (req.method !== 'POST') return demonstrationRequest(root, folderAt(data), req, url, res, send)
+            const write = queue.then(() => demonstrationRequest(root, folderAt(data), req, url, res, send))
             queue = write.catch(() => {})
             return write
           }

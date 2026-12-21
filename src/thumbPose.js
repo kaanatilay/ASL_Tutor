@@ -161,14 +161,58 @@ export function getThumbDirections(measurement, neutral, restRotations) {
   })
 }
 
+// The image can show an outward bend that the 3D estimate misses. Compare
+// signed angles between adjacent segments so rotating the wrist in the image
+// doesn't change the correction. V2's local +X points toward the thumb.
+function recoverOutwardTip(directions, { landmarks, rotation, reflection, width, height }) {
+  if (!(width > 0 && height > 0) || !rotation || Math.abs(reflection) !== 1 ||
+      ![2, 3, 4].every(i => Number.isFinite(landmarks?.[i]?.x) && Number.isFinite(landmarks[i].y))) return
+  const [, middle, tip] = directions
+  const cameraAxis = new Vector3(0, 0, 1)
+  const facing = cameraAxis.clone().applyQuaternion(rotation).z
+  if (facing <= .45 || middle.x <= 0 || tip.x <= 0) return
+
+  // Undo independent width/height normalization and match the mirrored view.
+  const imageSegment = i => new Vector3(
+    (landmarks[i].x - landmarks[i + 1].x) * width,
+    (landmarks[i].y - landmarks[i + 1].y) * height, 0)
+  const imageMiddle = imageSegment(2), imageTip = imageSegment(3)
+  const mirror = v => v.setX(v.x * reflection)
+  const project = v => mirror(v.clone()).applyQuaternion(rotation)
+  const middleView = project(middle), tipView = project(tip)
+  const angle = (a, b) => Math.atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y)
+  const visible = -reflection * angle(imageMiddle, imageTip)
+  const estimated = -reflection * angle(middleView, tipView)
+  const rad = MathUtils.degToRad
+  const ramp = MathUtils.smoothstep
+
+  // Fade out for tiny, foreshortened or edge-on segments and conflicting
+  // middle directions. Respect a clear inward 3D bend and never straighten
+  // a tip that is already bent farther outward.
+  const confidence = ramp(visible, rad(8), rad(12)) * (1 - ramp(visible, rad(35), rad(55))) *
+    ramp(facing, .45, .85) * ramp(Math.min(middle.x, tip.x), 0, .2) *
+    ramp(Math.min(imageMiddle.length(), imageTip.length()), 6, 16) *
+    ramp(estimated, rad(-25), rad(-12)) *
+    (1 - ramp(Math.max(Math.abs(middleView.z), Math.abs(tipView.z)), .5, .85)) *
+    (1 - ramp(Math.abs(angle(imageMiddle, middleView)), rad(12), rad(30)))
+  const extra = confidence * MathUtils.clamp(visible - estimated, 0, rad(25))
+  if (!extra) return
+
+  // Rotating about the camera axis preserves depth. Only this fresh target
+  // changes, leaving the original measurements and calibration untouched.
+  tipView.applyAxisAngle(cameraAxis, -reflection * extra)
+  tip.copy(mirror(tipView.applyQuaternion(rotation.clone().invert())))
+}
+
 // Follow all three measured segment directions, instead of reducing the last
 // two to unsigned angles around fixed axes. Each target is converted into its
 // moving parent's frame, so a fold across the palm keeps its actual direction.
 // A minimum swing preserves authored roll as far as segment-only data allows;
 // rotations around the segment itself cannot be measured from these points.
-export function getThumbTargets(measurement, neutral, restRotations) {
+export function getThumbTargets(measurement, neutral, restRotations, view = null) {
   const directions = getThumbDirections(measurement, neutral, restRotations)
   if (!directions) return null
+  if (view) recoverOutwardTip(directions, view)
   const targetParent = new Quaternion()
   return restRotations.map((rest, i) => {
     const desired = directions[i].clone()

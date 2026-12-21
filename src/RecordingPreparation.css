@@ -74,3 +74,14 @@
 @media (max-width: 480px) {
   .recording-marks button { padding-inline: 5px; overflow-wrap: anywhere; }
 }
+
+/* Both editors show the same folder branches. Status text remains readable
+   without color, and long paths scroll inside the tree on narrow screens. */
+.file-tree { width: 100%; min-width: 0; margin: 6px 0; font-size: .85rem; color: #294a5c; }
+.file-tree summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.file-tree .recording-file-tree { font: 13px/1.9 ui-monospace, Consolas, monospace; }
+.file-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; white-space: pre; min-width: max-content; }
+.file-line small { padding: 0 7px; border-radius: 6px; background: #e3ebf1; color: #405d72; font: 600 12px/1.65 system-ui; }
+.file-line [data-action="Will create"] { color: #136348; background: #d6f3e7; }
+.file-line [data-action="Will update"], .file-line [data-action="Create or update"] { color: #774607; background: #ffedcb; }
+.file-tree p { margin: 6px 0; }

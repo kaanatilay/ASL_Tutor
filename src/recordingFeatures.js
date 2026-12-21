@@ -23,7 +23,7 @@ export function buildRecordingVectors(samples) {
 
 // Use the same usable frames for both representations. The marked pose anchors
 // a short window without requiring the signer to hold the letter for a fixed time.
-export function generateRecordingFeatures({ letter, pose, frames }) {
+export function sampleTargetWindow({ letter, pose, frames }) {
   if (letter === 'J' || letter === 'Z') throw new Error('This recipe summarizes static poses. J and Z need a motion recipe.')
   if (!Number.isFinite(pose)) throw new Error('Mark Target pose, then track the interval again.')
   const targetMs = pose * 1000
@@ -61,8 +61,14 @@ export function generateRecordingFeatures({ letter, pose, frames }) {
     schemaVersion: 1, version: FEATURE_VERSION, letter, targetMs,
     settings: { windowMs, minimumSamples, minimumConfidence, normalization: NORMALIZATION_SETTINGS },
     representativeTimestampMs: representative.timestampMs, samples, excluded,
-    ...buildRecordingVectors(samples),
   }
+}
+
+// Recognition still uses the original vectors. Demo extraction shares only
+// the target samples and mean joint coordinates, not the scoring descriptors.
+export function generateRecordingFeatures(result) {
+  const target = sampleTargetWindow(result)
+  return { ...target, ...buildRecordingVectors(target.samples) }
 }
 
 // Keep the feature file identifiable independently of the preview that generated it.

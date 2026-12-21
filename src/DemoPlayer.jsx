@@ -3,7 +3,7 @@ import HandViewer from './HandViewer.jsx'
 
 import request from './demonstrationRequest.js'
 
-export default function DemoPlayer({ draft, autoplay = false, showSource = true }) {
+export default function DemoPlayer({ draft, autoplay = false, showSource = true, sourceOnly = false }) {
   const videoRef = useRef(null)
   const [url, setUrl] = useState('')
   const [error, setError] = useState('')
@@ -64,14 +64,14 @@ export default function DemoPlayer({ draft, autoplay = false, showSource = true 
     try { await video.play() } catch (error) { setError(error.message) }
   }
 
-  const playbackControls = <div className="demo-playback" role="group" aria-label="Demonstration playback">
+  const playbackControls = <div className="demo-playback" role="group" aria-label={sourceOnly ? 'Reference playback' : 'Demonstration playback'}>
     <div className="demo-playback-actions">
       <button type="button" disabled={!sourceReady} onClick={play}>{playing ? 'Pause' : 'Play'}</button>
       <button type="button" disabled={!sourceReady || pose === null}
         onClick={() => { videoRef.current.pause(); seek(pose) }}>Target pose</button>
     </div>
     <label className="demo-timeline">
-      <input aria-label="Demonstration timeline" type="range" min={start} max={end} step="any" value={time}
+      <input aria-label={sourceOnly ? 'Reference timeline' : 'Demonstration timeline'} type="range" min={start} max={end} step="any" value={time}
         disabled={!sourceReady} onChange={event => seek(event.target.valueAsNumber)} />
       <span>{(time - start).toFixed(1)} / {(end - start).toFixed(1)} s</span>
     </label>
@@ -81,7 +81,7 @@ export default function DemoPlayer({ draft, autoplay = false, showSource = true 
     {error && <p role="alert">{error}</p>}
     {!url && !error && <p role="status">Loading video…</p>}
     {url && <>
-      <div className={showSource ? 'comparison-views' : undefined}>
+      <div className={showSource && !sourceOnly ? 'comparison-views' : undefined}>
         <div className="inspection-stage" hidden={!showSource}>
           <video ref={videoRef} src={url} aria-label="Source demonstration video" playsInline muted
             onLoadedMetadata={() => seek(start)} onSeeked={() => setSourceReady(true)}
@@ -89,9 +89,10 @@ export default function DemoPlayer({ draft, autoplay = false, showSource = true 
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
             onError={() => setError('The browser could not play this source video.')} />
+          {sourceOnly && playbackControls}
         </div>
-        <HandViewer demo={demo} selectedHand="auto" cameraState="off" onModelReady={setModelReady}
-          sceneOverlay={playbackControls} />
+        {!sourceOnly && <HandViewer demo={demo} selectedHand="auto" cameraState="off" onModelReady={setModelReady}
+          sceneOverlay={playbackControls} />}
       </div>
     </>}
   </>
