@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><title>Hand export test</title>
+<script type="importmap">{"imports":{"three":"/build/three.module.js","three/addons/":"/examples/jsm/"}}</script>
+<body>Loading hand…
+<script type="module">
+// Keep the test isolated from the application and its saved demos.
+import {compare} from './compare.mjs'
+try {
+  const [bytes,ref,data,palette]=await Promise.all(['/hand','/ref','/xyz','/palette'].map(
+    async url=>['/hand','/xyz'].includes(url)?(await fetch(url)).arrayBuffer():(await fetch(url)).json()))
+  const result=await compare(bytes,ref,new Float32Array(data),palette,true)
+  document.body.textContent='PASS '+JSON.stringify(result)
+} catch(error) {document.body.textContent='FAIL '+error}
+</script>

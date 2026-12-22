@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
 import useHandTracking from './useHandTracking'
-import HandViewer from './HandViewer'
-import DataPreparation from './DataPreparation'
-import Comparison from './ComparisonPage.jsx'
-import SilhouetteOverlay from './SilhouetteOverlay'
-import { validateGuide } from './silhouette.js'
-import { loadGuides, persistGuides } from './guideStorage.js'
-import { targetLabel } from './vocabulary.js'
-import LiveMatchingPanel from './LiveMatchingPanel'
+import PerformancePanel from './PerformancePanel.jsx'
+import AlphabetTutor from './AlphabetTutor.jsx'
+import RecordingPreparation from './RecordingPreparation.jsx'
+import FreePracticePanel from './FreePracticePanel.jsx'
+import { usePracticeVocabulary } from './usePracticeVocabulary.js'
 
 // A small vector camera icon stays crisp without loading an external image.
 function CameraIcon() {
@@ -17,56 +14,38 @@ function CameraIcon() {
 
 // Switching pages unmounts the practice page and releases its camera and 3D resources.
 export default function App() {
+  const demoGuard = useRef(null)
   const [page, setPage] = useState('practice')
-  // Restore only validated contour coordinates, never reference image pixels.
-  const [guideState, setGuideState] = useState(() => {
-    try { return loadGuides(window.localStorage) }
-    catch { return { guides: {}, message: 'Browser storage unavailable; guides will work for this session only.' } }
-  })
-  function saveGuide(guide) {
-    validateGuide(guide)
-    const guides = { ...guideState.guides, [guide.targetId]: guide }
-    let status
-    try { status = persistGuides(window.localStorage, guides) }
-    catch { status = { persisted: false, message: 'Browser storage unavailable; export guide.json as a backup.' } }
-    setGuideState({ guides, message: status.message })
-    return status
-  }
-  function removeGuide(targetId) {
-    const guides = { ...guideState.guides }
-    delete guides[targetId]
-    let status
-    try { status = persistGuides(window.localStorage, guides) }
-    catch { status = { message: 'Removal is session-only because browser storage is unavailable.' } }
-    setGuideState({ guides, message: status.message })
-  }
   return <>
     <nav className="top-navigation" aria-label="Main navigation">
-      <button aria-current={page === 'practice' ? 'page' : undefined} onClick={() => setPage('practice')}>Practice</button>
+      <button aria-current={page === 'practice' ? 'page' : undefined} onClick={() => demoGuard.current ? demoGuard.current(() => setPage('practice')) : setPage('practice')}>Practice</button>
       <button aria-current={page === 'data' ? 'page' : undefined} onClick={() => setPage('data')}>Data preparation</button>
-      <button aria-current={page === 'comparison' ? 'page' : undefined} onClick={() => setPage('comparison')}>Comparison</button>
     </nav>
-    {page === 'practice' ? <Practice guides={guideState.guides} storageMessage={guideState.message} onGuide={saveGuide} onRemoveGuide={removeGuide} /> : page === 'data' ? <DataPreparation onGuide={saveGuide} /> : <Comparison />}
+    {page === 'practice' ? <Practice /> : <RecordingPreparation demoGuard={demoGuard} />}
   </>
 }
 
-function Practice({ guides, storageMessage, onGuide, onRemoveGuide }) {
+function Practice() {
   const videoRef = useRef(null)
   const canvasRef = useRef(null)
   const streamRef = useRef(null)
   const mountedRef = useRef(false)
   // A shared ref passes frequent tracking samples without rerendering the page.
   const handSampleRef = useRef(null)
+  const recognitionRef = useRef(null)
   const [cameraState, setCameraState] = useState('off')
   const [cameraError, setCameraError] = useState('')
-  const [selectedLetter, setSelectedLetter] = useState('A')
   const [selectedHand, setSelectedHand] = useState('auto')
-  const [showGuide, setShowGuide] = useState(true)
+  // Keep the test independent of the viewer when switching between Live and Demo.
+  const [mirrorPaused, setMirrorPaused] = useState(false)
+  const [demoMode, setDemoMode] = useState(false)
+  const [freePractice, setFreePractice] = useState(false)
+  const [vocabularyRevision, setVocabularyRevision] = useState(0)
+  const [overlayTarget, setOverlayTarget] = useState(null)
   const [showTracking, setShowTracking] = useState(true)
-  const [guideMessage, setGuideMessage] = useState('Build A/S/B outlines in Data preparation or load saved guide.json files.')
-  const selectedTargetId = `asl.alphabet.${selectedLetter.toLowerCase()}`
-  const guide = guides[selectedTargetId] ?? null
-  const { feedback: trackingFeedback, handStatus } = useHandTracking(cameraState, videoRef, canvasRef, handSampleRef)
+  const vocabulary = usePracticeVocabulary(vocabularyRevision)
+  const letters = [...new Set(vocabulary.library?.matrices.labels.map(entry => entry.letter))].sort()
+  const { feedback: trackingFeedback, handStatus } = useHandTracking(cameraState, videoRef, canvasRef, handSampleRef, recognitionRef)
 
   // Release every camera track when the page component leaves the screen.
   // The mounted flag also handles permission requests resolved after leaving.
@@ -145,34 +124,33 @@ function Practice({ guides, storageMessage, onGuide, onRemoveGuide }) {
 
       <div className="practice-layout">
         <section className="practice-card" aria-labelledby="practice-title">
-          <div className="section-heading"><h2 id="practice-title">Your practice space</h2><span className="status"><i className={cameraState === 'on' ? 'live-dot' : ''} />{cameraState === 'on' ? 'Camera on' : 'Camera off'}</span></div>
-          <details className="guide-controls"><summary>Saved silhouette guides — A / S / B</summary>
-            <label>Load guide.json<input type="file" accept=".json,application/json" onChange={async event => {
-              const file = event.target.files?.[0]; event.target.value = ''
-              if (!file) return
-              try {
-                if (file.size > 2 * 1024 * 1024) throw new Error('Guide import limit is 2 MB.')
-                const imported = validateGuide(JSON.parse(await file.text()))
-                const status = onGuide(imported)
-                setGuideMessage(`${targetLabel(imported.targetId)} guide loaded. ${status.message}`)
-              } catch (error) { setGuideMessage(`Guide import failed: ${error.message}`) }
-            }} /></label>
-            <label><input type="checkbox" checked={showGuide} onChange={event => setShowGuide(event.target.checked)} /> Show dotted outline</label>
-            <label><input type="checkbox" checked={showTracking} onChange={event => setShowTracking(event.target.checked)} /> Show live tracking skeleton</label>
-            <p>Saved letters: {Object.keys(guides).map(targetLabel).join(', ') || 'none'}. {storageMessage}</p>
-            <p role="status">{guideMessage}</p>
-            {guide ? <><p>{selectedLetter} outline ready. It appears only with a fresh, confidently identified left hand; its shape stays fixed.</p>
-              <button type="button" onClick={() => onRemoveGuide(selectedTargetId)}>Remove {selectedLetter} guide</button></> : <p>No outline saved for {selectedLetter}.</p>}
-          </details>
-          <div className={`camera-stage ${cameraState === 'on' ? 'camera-active' : ''}`}>
+          <div className="section-heading"><h2 id="practice-title">Your practice space</h2>
+            <div className="practice-heading-actions">
+              <button type="button" role="switch" className="free-practice-toggle" aria-checked={freePractice}
+                onClick={() => {
+                  if (!freePractice) setVocabularyRevision(revision => revision + 1)
+                  setFreePractice(!freePractice)
+                }}><span className="free-practice-switch" aria-hidden="true" />Free Practice</button>
+              <span className="status"><i className={cameraState === 'on' ? 'live-dot' : ''} />{cameraState === 'on' ? 'Camera on' : 'Camera off'}</span>
+            </div>
+          </div>
+          <div className="practice-matching-header">
+            <h3>Experimental live matching</h3>
+            <details className="practice-vocabulary">
+              <summary>System vocabulary · {vocabulary.library ? `${letters.length} ${letters.length === 1 ? 'letter' : 'letters'}`
+                : vocabulary.error || !import.meta.env.DEV ? 'Unavailable' : 'Loading…'}</summary>
+              {letters.length ? <ul aria-label="Recognizable letters">{letters.map(letter => <li key={letter}>{letter}</li>)}</ul>
+                : <p>{vocabulary.error || (!import.meta.env.DEV ? 'Start with npm run dev to load the local vocabulary.'
+                  : vocabulary.library ? 'No compatible right-hand references found.' : 'Loading vocabulary…')}</p>}
+            </details>
+            <label className="practice-tracking-option"><input type="checkbox" checked={showTracking}
+              onChange={event => setShowTracking(event.target.checked)} /> Show live tracking skeleton</label>
+          </div>
+          <div ref={setOverlayTarget} className={`camera-stage ${cameraState === 'on' ? 'camera-active' : ''}`}>
             {cameraState === 'on' ? (
               <>
                 <video ref={videoRef} autoPlay playsInline muted aria-label="Live mirrored webcam preview" />
                 <canvas ref={canvasRef} className="hand-overlay" style={{ visibility: showTracking ? 'visible' : 'hidden' }} aria-hidden="true" />
-                {guide && showGuide && selectedHand !== 'Right' &&
-                  <SilhouetteOverlay guide={guide} videoRef={videoRef} handSampleRef={handSampleRef} />}
-                <button type="button" className="silhouette-toggle" disabled={!guide} aria-pressed={showGuide && !!guide}
-                  onClick={() => setShowGuide(value => !value)}>{guide ? showGuide ? 'Hide silhouette' : 'Show silhouette' : 'No saved silhouette'}</button>
                 <button className="stop-button" onClick={stopCamera}>Turn off camera</button>
               </>
             ) : (
@@ -187,24 +165,15 @@ function Practice({ guides, storageMessage, onGuide, onRemoveGuide }) {
             )}
             <div className={`feedback-panel ${handStatus.some(hand => hand.warning) ? 'tracking-warning' : ''}`} role="status"><span className="feedback-spark" aria-hidden="true">✧</span><div><strong>Your hand tracking</strong><p>{trackingFeedback}</p></div></div>
           </div>
-          <p className="privacy-note"><span aria-hidden="true">◉</span> Live video is not recorded or uploaded. Guides are saved in this browser; live measurements are buffered briefly in memory. No microphone access.</p>
-          <LiveMatchingPanel targetId={selectedTargetId} cameraOn={cameraState === 'on'}
-            selectedHand={selectedHand} handSampleRef={handSampleRef} />
+          <p className="privacy-note"><span aria-hidden="true">◉</span> Live video is not recorded or uploaded. Live measurements are buffered briefly in memory. No microphone access.</p>
+          {import.meta.env.DEV && <PerformancePanel paused={mirrorPaused} onPause={setMirrorPaused}
+            cameraOn={cameraState === 'on'} freePractice={freePractice} demoMode={demoMode} handStatus={handStatus} />}
+          <FreePracticePanel enabled={freePractice} cameraOn={cameraState === 'on'} recognitionRef={recognitionRef}
+            vocabulary={vocabulary} overlayTarget={overlayTarget} />
         </section>
 
-        <div className="practice-sidebar">
-        <HandViewer handStatus={handStatus} handSampleRef={handSampleRef} cameraState={cameraState} selectedHand={selectedHand} onSelectHand={setSelectedHand} />
-        <aside className="alphabet-card" aria-labelledby="alphabet-title">
-          <span className="panel-kicker">ONE LETTER AT A TIME</span>
-          <h2 id="alphabet-title">Meet the alphabet</h2>
-          <p>Choose a character to explore.</p>
-          <div className="selected-letter" aria-label={`Selected letter: ${selectedLetter}`}><span>{selectedLetter}</span><small>Your selected letter</small></div>
-          <div className="alphabet-grid" aria-label="Choose a letter">
-            {'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(letter => <button key={letter} className={selectedLetter === letter ? 'letter selected' : 'letter'} aria-pressed={selectedLetter === letter} onClick={() => setSelectedLetter(letter)}>{letter}</button>)}
-          </div>
-          <p className="alphabet-note">Every connection starts somewhere.<br />Let's start here.</p>
-        </aside>
-        </div>
+        <AlphabetTutor paused={mirrorPaused} demoMode={demoMode} setDemoMode={setDemoMode} handStatus={handStatus} handSampleRef={handSampleRef} cameraState={cameraState} liveVideoRef={videoRef}
+          selectedHand={selectedHand} onSelectHand={setSelectedHand} />
       </div>
       <footer>Take your time. Make it your own.</footer>
     </main>

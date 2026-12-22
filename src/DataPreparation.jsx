@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision'
 import { drawHands } from './useHandTracking'
-import { captureFrame, frameAtTime, validateRecording, TRACKER, WASM_URL, MODEL_URL } from './recordingData'
+import { captureFrame, frameAtTime, validateRecording, seekVideo, TRACKER, WASM_URL, MODEL_URL } from './recordingData'
 import AnnotationEditor from './AnnotationEditor'
 
 // Browser exports are explicit downloads; selecting a file never uploads its content.
@@ -12,30 +12,6 @@ function downloadJson(name, value) {
   link.download = name
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
-
-// Await a decoded seek, with a timeout so broken videos cannot leave extraction stuck.
-function seekVideo(video, seconds, signal) {
-  if (signal.aborted) return Promise.reject(new Error('Extraction cancelled.'))
-  if (Math.abs(video.currentTime - seconds) < 0.000001 && video.readyState >= 2) return Promise.resolve()
-  return new Promise((resolve, reject) => {
-    const finish = error => {
-      clearTimeout(timeout)
-      video.removeEventListener('seeked', onSeek)
-      video.removeEventListener('error', onError)
-      signal.removeEventListener('abort', onAbort)
-      if (error) reject(error)
-      else resolve()
-    }
-    const onSeek = () => finish()
-    const onError = () => finish(new Error('Could not decode the selected video.'))
-    const onAbort = () => finish(new Error('Extraction cancelled.'))
-    const timeout = setTimeout(() => finish(new Error('Video seek timed out.')), 10000)
-    video.addEventListener('seeked', onSeek, { once: true })
-    video.addEventListener('error', onError, { once: true })
-    signal.addEventListener('abort', onAbort, { once: true })
-    video.currentTime = seconds
-  })
 }
 
 export default function DataPreparation({ onGuide }) {

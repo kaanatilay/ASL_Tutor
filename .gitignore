@@ -15,6 +15,7 @@ dist-ssr
 # Keep source recordings and generated research data local; retain folder markers.
 /data/recordings/*
 !/data/recordings/.gitkeep
+/data/demonstrations/
 /data/derived/*
 !/data/derived/.gitkeep
 /data/datasets/*
