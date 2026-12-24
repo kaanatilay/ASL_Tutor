@@ -1,8 +1,20 @@
 # ASL Tutor progress
 
-**2026-12-21 · Milestone 5 complete through 5F.5.** The user accepted
-the current Demo Prep layout. No further redesign or development milestone
-is scheduled. The local workflow runs from recording through approval to
+**[Motion diagnostics panel 6B.0.4.2](MOTION.md) accepted at review.**
+The engine reproduced coverage and target counts on all six motion drafts.
+Motion previews now include the summary and seekable quality timeline.
+Target reliability cards and jumps are next in 6B.0.4.3.
+All 38 static tracks declare fixed 20 Hz timing. All six J/Z drafts now
+use WebCodecs source timing. Use J 44 and Z 45 as primary development
+references. Both retained all four targets. Backup details are in the local handoff.
+WebCodecs reduced total tracking time by 32.6% across two seven-clip passes.
+Coverage gains varied by clip. Auto prefers source timing for supported
+motion recordings. Static references still use fixed 20 Hz.
+All 38 static recordings and six motion drafts use version 2 annotations.
+The editor supports source diagnostics, slow playback, approximate image
+stepping and jumps to marked times.
+Milestone 5 completed through 5F.5 with the Demo Prep layout accepted.
+The static workflow runs from recording through approval to
 Practice. Recognition experiments remain separate and paused at 4B.2.
 
 Start with `npm ci` and `npm run dev`. Restore the private recordings and
@@ -109,7 +121,7 @@ Inspect the full motion for contact, clipping and sign fidelity.
 
 ## Open decisions
 
-No next milestone has been approved. The following recognition work remains
+The following static recognition work remains
 available for discussion when that track resumes.
 
 1. **4C.1 · Reusable evaluation samples, proposed.** Discuss opt-in capture
@@ -153,5 +165,6 @@ Run `npm test`, `npm run lint` and `npm run build` from the repository root.
 Use `npm run benchmark` with the local library to compare recognition results.
 At the December 19 checkpoint 134 tests passed. At Milestone 5 completion,
 179 tests passed, lint passed and Vite built with a large bundle warning.
+At 6B.0.4.2, 202 tests and lint passed. The build retained the bundle warning.
 Update this history at milestone reviews. Keep current values
 in the technical guides so historical numbers stay tied to the run that produced them.

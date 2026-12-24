@@ -16,6 +16,7 @@ dist-ssr
 /data/recordings/*
 !/data/recordings/.gitkeep
 /data/demonstrations/
+/data/backups/
 /data/derived/*
 !/data/derived/.gitkeep
 /data/datasets/*

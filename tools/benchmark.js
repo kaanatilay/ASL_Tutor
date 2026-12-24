@@ -1,8 +1,10 @@
+import { revisionLandmarks } from '../src/extraction.js'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { validateRecording } from '../src/recordingData.js'
+import { revisionAnnotation, staticTime } from '../src/gestureAnnotation.js'
 import { generateRecordingFeatures, recordingFeatureFile } from '../src/recordingFeatures.js'
 import { FREE_MATCH_LIMITS, FREE_CONFIRMATION_MS, FREE_MAXIMUM_GAP_MS, FREE_WINDOW_MS,
   FREE_MINIMUM_SAMPLES, FREE_MINIMUM_SPAN_MS, rightHandReference } from '../src/freeRecognition.js'
@@ -26,7 +28,8 @@ function load(letter, recordingId) {
   const name = metadata.video.filename
   if (!/^source\.[a-z0-9]{1,12}$/.test(name)) throw Error('Invalid source filename')
   const hash = digest(readFileSync(join(folder, name)))
-  const { startMs, endMs, targetPoseMs } = annotation
+  const { startMs, endMs } = annotation
+  const targetPoseMs = staticTime(annotation)
   const { frames } = validateRecording(landmarks, recordingId, hash)
   if (![startMs, endMs, targetPoseMs].every(Number.isFinite) || startMs > targetPoseMs || targetPoseMs >= endMs ||
       startMs !== landmarks.startMs || endMs !== landmarks.endMs ||
@@ -40,7 +43,7 @@ function load(letter, recordingId) {
   const sameVectors = stored && JSON.stringify(stored) === JSON.stringify(ref)
   return { ...ref, frames, samples: features.samples, hash, startMs,
     manifest: { letter, recordingId, hash, targetPoseMs, frames: frames.length,
-      input: digest(JSON.stringify([metadata, annotation, landmarks])), matchesSaved: Boolean(sameVectors) } }
+      input: digest(JSON.stringify([metadata, revisionAnnotation(annotation), revisionLandmarks(landmarks)])), matchesSaved: Boolean(sameVectors) } }
 }
 
 // Fail visibly on corrupted inputs, while allowing unfinished drafts without

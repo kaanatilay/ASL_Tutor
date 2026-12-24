@@ -1,4 +1,6 @@
+import { revisionLandmarks } from './extraction.js'
 import { MathUtils, Vector3 } from 'three'
+import { revisionAnnotation, staticTime } from './gestureAnnotation.js'
 import { normalizeHand } from './normalization.js'
 import { buildJointVector, sampleTargetWindow } from './recordingFeatures.js'
 
@@ -77,7 +79,8 @@ function approach(frames, targetMs, goal, side) {
 // Call with validated draft inputs. No dependency on any saved recognition
 // export. Reuse its target-window sampling so new and old takes agree.
 export async function extractDemoFeatures({ metadata, annotation, landmarks }) {
-  const { letter, targetPoseMs } = annotation
+  const { letter } = annotation
+  const targetPoseMs = staticTime(annotation)
   if (targetPoseMs === null || ['J', 'Z'].includes(letter)) return { reason: 'Requires a static target pose.' }
   const frames = landmarks.frames
   let target
@@ -99,7 +102,7 @@ export async function extractDemoFeatures({ metadata, annotation, landmarks }) {
   const hand = measureHand(values, samples)
   // Keep the full measured orientation as well as the smoothed presentation yaw.
   hand.palm.axes = samples.find(s => s.timestampMs === target.representativeTimestampMs).palmOrientation
-  const bytes = new TextEncoder().encode(JSON.stringify([metadata, annotation, landmarks]))
+  const bytes = new TextEncoder().encode(JSON.stringify([metadata, revisionAnnotation(annotation), revisionLandmarks(landmarks)]))
   const digest = await crypto.subtle.digest('SHA-256', bytes)
   const sourceRevision = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
   return { features: { schemaVersion: 1, version: demoVersion, samplingVersion: target.version,

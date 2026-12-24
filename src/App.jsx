@@ -15,13 +15,19 @@ function CameraIcon() {
 // Switching pages unmounts the practice page and releases its camera and 3D resources.
 export default function App() {
   const demoGuard = useRef(null)
+  const recordingGuard = useRef(null)
+  function practice() {
+    const leave = () => setPage('practice')
+    if (recordingGuard.current) recordingGuard.current(leave)
+    else leave()
+  }
   const [page, setPage] = useState('practice')
   return <>
     <nav className="top-navigation" aria-label="Main navigation">
-      <button aria-current={page === 'practice' ? 'page' : undefined} onClick={() => demoGuard.current ? demoGuard.current(() => setPage('practice')) : setPage('practice')}>Practice</button>
+      <button aria-current={page === 'practice' ? 'page' : undefined} onClick={() => demoGuard.current ? demoGuard.current(practice) : practice()}>Practice</button>
       <button aria-current={page === 'data' ? 'page' : undefined} onClick={() => setPage('data')}>Data preparation</button>
     </nav>
-    {page === 'practice' ? <Practice /> : <RecordingPreparation demoGuard={demoGuard} />}
+    {page === 'practice' ? <Practice /> : <RecordingPreparation demoGuard={demoGuard} recordingGuard={recordingGuard} />}
   </>
 }
 

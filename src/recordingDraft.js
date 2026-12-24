@@ -1,4 +1,6 @@
-import { TRACKER, validateRecording } from './recordingData.js'
+import { validateRecording } from './recordingData.js'
+import { fixedMethod, revisionLandmarks, trackingFields, validateTiming } from './extraction.js'
+import { gestureFields, readGesture, revisionAnnotation } from './gestureAnnotation.js'
 import { demoFeatureName, extractDemoFeatures } from './demoFeatures.js'
 
 const shortIdPattern = /^rec-(\d{5,})$/
@@ -53,9 +55,18 @@ export async function buildDraft(file, recordingId, duration, result) {
   const inputSha256 = await fingerprint(await file.arrayBuffer())
   const identity = { schemaVersion: 1, recordingId, inputSha256 }
   const interval = { startMs: result.start * 1000, endMs: result.end * 1000 }
+  // Editor times are seconds. Keep every slot, including unfinished poses,
+  // when converting to milliseconds for the annotation file.
+  const motion = result.targets !== undefined
+  const times = motion ? result.targets : [result.pose]
   const annotation = { ...identity, letter: result.letter, ...interval,
-    targetPoseMs: result.pose === null ? null : result.pose * 1000, reviewStatus: 'draft' }
-  const landmarks = { ...identity, ...interval, tracker: TRACKER, frames: result.frames }
+    ...gestureFields(motion ? 'motion' : 'static', times.map(time => time === null ? null : time * 1000)),
+    reviewStatus: 'draft' }
+  if (!readGesture(annotation)) throw new Error('Check the target times and recording interval.')
+  // Static tracking always samples the complete 20 Hz grid.
+  const extraction = motion ? result.extraction : { method: fixedMethod, timing: 'fixed' }
+  const landmarks = { ...identity, ...interval, ...trackingFields(extraction), frames: result.frames }
+  if (!motion) validateTiming(landmarks, false)
   const metadata = { ...identity, kind: 'asl-tutor-recording-draft', letter: result.letter,
     video: { filename: sourceName, originalName: file.name, bytes: file.size, durationMs: duration * 1000 } }
   return { metadata, annotation, landmarks, file }
@@ -91,29 +102,31 @@ export async function openDraft(folder) {
       typeof source.originalName !== 'string' || !Number.isFinite(source.durationMs)) {
     throw new Error('Select a V2 recording ID folder containing all four draft files.')
   }
-  const { startMs, endMs, targetPoseMs } = annotation ?? {}
-  if (annotation?.schemaVersion !== 1 || annotation.recordingId !== id ||
+  const { startMs, endMs } = annotation ?? {}
+  const gesture = readGesture(annotation)
+  if (!gesture || annotation.recordingId !== id ||
       annotation.inputSha256 !== metadata.inputSha256 || annotation.letter !== metadata.letter ||
-      annotation.reviewStatus !== 'draft' || !Number.isFinite(startMs) || !Number.isFinite(endMs) ||
-      startMs < 0 || startMs >= endMs || endMs > source.durationMs ||
-      (targetPoseMs !== null && (!Number.isFinite(targetPoseMs) || targetPoseMs < startMs || targetPoseMs >= endMs))) {
+      annotation.reviewStatus !== 'draft' || endMs > source.durationMs) {
     throw new Error('annotation.json does not match the recording or has invalid times.')
   }
+  // Preserve the exact legacy result shape for static demo revision checks.
+  const times = gesture.timesMs.map(time => time === null ? null : time / 1000)
+  const selection = gesture.gestureType === 'motion' ? { pose: null, targets: times } : { pose: times[0] }
   if (!landmarks || landmarks.startMs !== startMs || landmarks.endMs !== endMs) {
     throw new Error('landmarks.json does not match the annotated interval.')
   }
   validateRecording(landmarks, id, metadata.inputSha256)
-  // A reopened interval converts milliseconds to seconds and back through the player state.
-  if (landmarks.frames.some(frame => frame.timestampMs < startMs - 0.000001 || frame.timestampMs >= endMs)) {
-    throw new Error('landmarks.json contains samples outside the annotated interval.')
-  }
   const savedVideo = await readFile(folder, source.filename)
-  if (savedVideo.size !== source.bytes || await fingerprint(await savedVideo.arrayBuffer()) !== metadata.inputSha256) {
+  const bytes = await savedVideo.arrayBuffer()
+  if (savedVideo.size !== source.bytes || await fingerprint(bytes) !== metadata.inputSha256) {
     throw new Error('The source video does not match the draft fingerprint.')
   }
+  validateTiming(landmarks, gesture.gestureType === 'motion', bytes)
+  // Static editor results are also used to identify existing demo revisions.
+  if (gesture.gestureType === 'motion' && landmarks.extraction) selection.extraction = landmarks.extraction
   const file = new File([savedVideo], source.originalName, { type: savedVideo.type })
   return { file, recordingId: id, inputs: { metadata, annotation, landmarks }, result: { letter: annotation.letter, start: startMs / 1000,
-    end: endMs / 1000, pose: targetPoseMs === null ? null : targetPoseMs / 1000, frames: landmarks.frames } }
+    end: endMs / 1000, ...selection, frames: landmarks.frames } }
 }
 
 async function writeFile(folder, name, data) {
@@ -149,6 +162,9 @@ export async function refreshDemoFeatures(folder, letter, write = false) {
 
 export async function saveDraft(root, draft) {
   const { file, metadata, annotation, landmarks, features } = draft
+  const gesture = readGesture(annotation)
+  if (!gesture) throw new Error('Invalid gesture annotation.')
+  if (gesture.gestureType === 'motion' && features) throw new Error('Motion drafts cannot include static features.')
   const { features: demo } = await extractDemoFeatures(draft)
   const letterFolder = await root.getDirectoryHandle(metadata.letter, { create: true })
   const folder = await letterFolder.getDirectoryHandle(metadata.recordingId, { create: true })
@@ -160,6 +176,12 @@ export async function saveDraft(root, draft) {
     } catch (error) {
       if (error.name !== 'NotFoundError') throw error
     }
+  }
+
+  // Never replace a static reference and its derived files with a motion draft.
+  if (previous.has('annotation.json')) {
+    const saved = readGesture(JSON.parse(await previous.get('annotation.json').text()))
+    if (saved?.gestureType !== gesture.gestureType) throw new Error('Use a separate recording ID for this gesture type.')
   }
 
   // Keep an existing source immutable. A relabel writes to a different letter folder.
@@ -188,8 +210,10 @@ export async function saveDraft(root, draft) {
       await writeFile(folder, featureName, json(features))
       written.push(featureName)
     } else if (previous.has(featureName) &&
-        (await previous.get('annotation.json')?.text() !== json(annotation) ||
-         await previous.get('landmarks.json')?.text() !== json(landmarks))) {
+        (!previous.has('annotation.json') ||
+         json(revisionAnnotation(JSON.parse(await previous.get('annotation.json').text()))) !== json(revisionAnnotation(annotation)) ||
+         !previous.has('landmarks.json') ||
+         json(revisionLandmarks(JSON.parse(await previous.get('landmarks.json').text()))) !== json(revisionLandmarks(landmarks)))) {
       // Features from a previous interval or track must not follow the updated draft.
       await folder.removeEntry(featureName)
       written.push(featureName)

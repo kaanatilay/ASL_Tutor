@@ -2,6 +2,7 @@ import { NORMALIZATION_SETTINGS, normalizeHand } from './normalization.js'
 import { buildJointVector, FEATURE_VERSION, JOINT_VECTOR_VERSION } from './recordingFeatures.js'
 import { buildPoseVector, POSE_VECTOR_VERSION } from './poseVector.js'
 import { summarizeMeasurements } from './poseMeasurements.js'
+import { staticTime } from './gestureAnnotation.js'
 
 export const FREE_WINDOW_MS = 400
 export const FREE_MINIMUM_SAMPLES = 3
@@ -18,7 +19,8 @@ export function rightHandReference(features, annotation, metadata, letter, recor
       metadata?.letter !== letter || ![features, annotation, metadata].every(file => file.recordingId === recordingId &&
         /^[0-9a-f]{64}$/.test(file.inputSha256) && file.inputSha256 === metadata.inputSha256) ||
       features.interval?.startMs !== annotation.startMs || features.interval?.endMs !== annotation.endMs ||
-      features.targetMs !== annotation.targetPoseMs || !Array.isArray(features.samples) || !features.samples.length ||
+      !Number.isFinite(features.targetMs) || features.targetMs !== staticTime(annotation) ||
+      !Array.isArray(features.samples) || !features.samples.length ||
       !features.samples.every(sample => sample.handedness === 'Right') ||
       !compatible(features.jointVector, JOINT_VECTOR_VERSION) || !compatible(features.poseVector, POSE_VECTOR_VERSION)) return null
   return { letter, recordingId, joints: features.jointVector.values, pose: features.poseVector.values }

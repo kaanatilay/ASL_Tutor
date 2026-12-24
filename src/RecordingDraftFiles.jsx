@@ -16,7 +16,7 @@ const tabs = [
   ['landmarks', 'landmarks.json'],
 ]
 
-export default function RecordingDraftFiles({ recording, result, duration, recordingId, setRecordingId }) {
+export default function RecordingDraftFiles({ recording, result, duration, recordingId, setRecordingId, savingState, changed }) {
   const [active, setActive] = useState('video')
   const [prepared, setPrepared] = useState(null)
   const [message, setMessage] = useState('')
@@ -25,6 +25,7 @@ export default function RecordingDraftFiles({ recording, result, duration, recor
   const [generated, setGenerated] = useState(null)
   const [featureError, setFeatureError] = useState('')
   const saving = useRef(false)
+  const targets = result.targets
   const id = recordingId ?? proposal
   const draft = prepared?.result === result && prepared.id === id ? prepared.draft : null
   const canSaveLocally = import.meta.env.DEV
@@ -47,6 +48,7 @@ export default function RecordingDraftFiles({ recording, result, duration, recor
     setFeatureError('')
     try {
       setGenerated({ result, features: generateRecordingFeatures(result) })
+      changed()
     } catch (error) {
       setGenerated(null)
       setFeatureError(error.message)
@@ -83,6 +85,7 @@ export default function RecordingDraftFiles({ recording, result, duration, recor
   async function save() {
     if (saving.current || !canSaveLocally || !draft || !id) return
     saving.current = true
+    savingState(true)
     setBusy(true)
     setMessage('')
     try {
@@ -108,6 +111,7 @@ export default function RecordingDraftFiles({ recording, result, duration, recor
       if (error.name !== 'AbortError') setMessage(`Could not save draft: ${error.message}`)
     } finally {
       saving.current = false
+      savingState(false)
       setBusy(false)
     }
   }
@@ -121,15 +125,17 @@ export default function RecordingDraftFiles({ recording, result, duration, recor
   }
 
   return <>
-    <RecordingFeaturePreview result={result} features={features} generate={generate} error={featureError} />
+    {!targets && <RecordingFeaturePreview result={result} features={features} generate={generate} error={featureError} />}
     <section className="annotation-panel" aria-label="Recording files">
     <h2>Recording files</h2>
+    {targets && <p>Motion · {targets.filter(time => time !== null).length} of {targets.length} target poses marked.
+      {' '}The draft includes all target slots and the full tracked interval.</p>}
     <FileTree title="Save draft files" root="data/recordings/" expanded entries={[
       ...(!recordingId ? [{ name: counterName, status: 'Reserve ID' }] : []),
       { name: result.letter + '/', children: [{ name: folderLabel + '/', children: files }] },
     ]}>
-      {recordingId && !featureFile && <p>Saving changed marks or tracking removes outdated recognition features.</p>}
-      {recordingId && draft && !prepared.hasDemo && <p>Saving without a usable target removes previous demo measurements.</p>}
+      {!targets && recordingId && !featureFile && <p>Saving changed marks or tracking removes outdated recognition features.</p>}
+      {!targets && recordingId && draft && !prepared.hasDemo && <p>Saving without a usable target removes previous demo measurements.</p>}
     </FileTree>
     <div className="recording-file-tabs" role="group" aria-label="File to preview">
       {tabs.map(([id, label]) => <button key={id} type="button" aria-pressed={active === id}

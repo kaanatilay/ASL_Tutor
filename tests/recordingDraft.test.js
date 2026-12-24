@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildDraft, nextRecordingId, openDraft, refreshDemoFeatures, reserveRecordingId, saveDraft } from '../src/recordingDraft.js'
 import { demoFeatureName, extractDemoFeatures } from '../src/demoFeatures.js'
+import { gestureFields, readGesture, staticTime } from '../src/gestureAnnotation.js'
+import { readSelectedFolder } from '../src/recordingLibrary.js'
 
 // Model folder handles in memory so tests can verify file layout and recovery.
 function directory(name) {
@@ -46,7 +48,7 @@ function directory(name) {
 test('a draft round trips through one letter and recording folder', async () => {
   const file = new File(['video bytes'], 'my-sign.mp4')
   const recordingId = 'rec-00001'
-  const result = { letter: 'B', start: 1, end: 2, pose: 1.5, frames: [{ timestampMs: 1000, hands: [] }] }
+  const result = { letter: 'B', start: 1, end: 2, pose: 1.5, frames: Array.from({ length: 20 }, (_, i) => ({ timestampMs: 1000 + i * 50, hands: [] })) }
   const root = directory('recordings')
   assert.equal(await saveDraft(root, await buildDraft(file, recordingId, 3, result)), `recordings/B/${recordingId}/`)
   const folder = await (await root.getDirectoryHandle('B')).getDirectoryHandle(recordingId)
@@ -59,7 +61,7 @@ test('a draft round trips through one letter and recording folder', async () => 
 
   // A disk error during retracking must leave the previous annotation readable.
   folder.failNextWrite = 'landmarks.json'
-  const update = await buildDraft(file, recordingId, 3, { ...result, end: 2.5 })
+  const update = await buildDraft(file, recordingId, 3, { ...result, end: 2.5, frames: Array.from({ length: 30 }, (_, i) => ({ timestampMs: 1000 + i * 50, hands: [] })) })
   await assert.rejects(saveDraft(root, update), /Write failed/)
   assert.deepEqual((await openDraft(folder)).result, result)
   await saveDraft(root, update)
@@ -69,6 +71,37 @@ test('a draft round trips through one letter and recording folder', async () => 
   await assert.rejects(openDraft(folder), /source video does not match/)
   folder.files.delete('landmarks.json')
   await assert.rejects(openDraft(folder), /Missing landmarks.json/)
+})
+
+test('motion edits preserve unset slots, boundaries, video and frames without static exports', async () => {
+  const root = directory('recordings')
+  const file = new File(['motion clip'], 'j.mp4')
+  const id = 'rec-00009'
+  const result = { letter: 'J', start: 1, end: 2, pose: null, targets: [1, null, 1.5, 2],
+    frames: [{ timestampMs: 1000, hands: [] }] }
+  const draft = await buildDraft(file, id, 3, result)
+  assert.deepEqual(draft.annotation.targetPoses.map(pose => pose.timeMs), [1000, null, 1500, 2000])
+  await saveDraft(root, draft)
+  const folder = await (await root.getDirectoryHandle('J')).getDirectoryHandle(id)
+  const opened = await openDraft(folder)
+  assert.deepEqual(opened.result, result)
+  // A browser directory input supplies relative paths instead of handles.
+  const selected = [...folder.files].map(([name, file]) => {
+    const copy = new File([file], name)
+    return Object.assign(copy, { webkitRelativePath: id + '/' + name })
+  })
+  assert.deepEqual((await readSelectedFolder(selected)).result, result)
+  await assert.rejects(readSelectedFolder(selected.filter(file => file.name !== 'annotation.json')), /Missing annotation/)
+  assert.throws(() => readSelectedFolder([{ webkitRelativePath: 'J/' + id + '/source.mp4' }]), /single recording/)
+  const updated = { ...opened.result, targets: [1.2, 1.6] }
+  await saveDraft(root, await buildDraft(opened.file, opened.recordingId, 3, updated))
+  assert.deepEqual((await openDraft(folder)).result, updated)
+  assert.deepEqual([...folder.files.keys()].sort(), ['annotation.json', 'landmarks.json', 'metadata.json', 'source.mp4'])
+  await assert.rejects(buildDraft(file, id, 3, { ...result, targets: [1.4, null, 1.3] }), /target times/)
+  await assert.rejects(saveDraft(root, { ...draft, features: {} }), /static features/)
+  const { targets: _targets, ...asStatic } = result
+  await assert.rejects(saveDraft(root, await buildDraft(file, id, 3, { ...asStatic, frames: Array.from({ length: 20 }, (_, i) => ({ timestampMs: 1000 + i * 50, hands: [] })) })), /separate recording ID/)
+  assert.deepEqual((await openDraft(folder)).result, updated)
 })
 
 test('the library counter survives deletion and rejects a stale ID preview', async () => {
@@ -93,8 +126,49 @@ async function trackedDraft() {
   }
   const hand = { landmarks: points, worldLandmarks: points, handedness: [{ categoryName: 'Right', score: .99 }] }
   const frames = [1100, 1150, 1200, 1250].map(timestampMs => ({ timestampMs, hands: [hand] }))
-  return buildDraft(new File(['sample'], 'test.mp4'), 'rec-00001', 3, { letter: 'B', start: 1, end: 2, pose: 1.2, frames })
+  return buildDraft(new File(['sample'], 'test.mp4'), 'rec-00001', 3, { letter: 'B', start: 1.1, end: 1.3, pose: 1.2, frames })
 }
+
+test('upgrading a legacy static annotation preserves the demo revision and recognition file', async () => {
+  const root = directory('recordings')
+  const draft = await trackedDraft()
+  const { annotation } = draft
+  assert.equal(annotation.schemaVersion, 2)
+  assert.equal(annotation.gestureType, 'static')
+  assert.deepEqual(annotation.targetPoses, [{ timeMs: 1200 }])
+  assert.ok(!('targetPoseMs' in annotation))
+  const legacy = { schemaVersion: 1, recordingId: annotation.recordingId, inputSha256: annotation.inputSha256,
+    letter: 'B', startMs: 1100, endMs: 1300, targetPoseMs: 1200, reviewStatus: 'draft' }
+  assert.deepEqual(draft.landmarks.extraction, { method: 'fixed-20hz-v1', timing: 'fixed' })
+  const { extraction: _timing, ...untagged } = draft.landmarks
+  await saveDraft(root, { ...draft, annotation: legacy, landmarks: untagged })
+  const folder = await (await root.getDirectoryHandle('B')).getDirectoryHandle('rec-00001')
+  const demo = await folder.files.get(demoFeatureName).text()
+  const features = new File(['existing measurements'], 'features.json')
+  folder.files.set('features.json', features)
+  assert.equal((await openDraft(folder)).result.pose, 1.2)
+  await saveDraft(root, draft)
+  assert.equal(await folder.files.get(demoFeatureName).text(), demo)
+  assert.equal(folder.files.get('features.json'), features)
+  annotation.targetPoses[0].timeMs = null
+  await saveDraft(root, draft)
+  assert.equal((await openDraft(folder)).result.pose, null)
+  assert.equal(folder.files.has('features.json'), false)
+})
+
+test('only valid static targets enter static comparisons, including the legacy format', () => {
+  const interval = { startMs: 10, endMs: 20 }
+  const gesture = (type, times) => ({ ...interval, ...gestureFields(type, times) })
+  assert.equal(staticTime({ ...interval, schemaVersion: 1, targetPoseMs: 10 }), 10)
+  const moving = gesture('motion', [10, null, 20])
+  assert.deepEqual(readGesture(moving).timesMs, [10, null, 20])
+  assert.equal(staticTime(moving), null)
+  for (const invalid of [gesture('static', []), gesture('static', [10, 11]), gesture('static', [20]),
+    gesture('motion', [15, null, 14]), gesture('motion', ['10']), gesture('unknown', [10]),
+    { ...moving, targetPoseMs: 10 }, { ...interval, schemaVersion: 1 }]) {
+    assert.equal(readGesture(invalid), null)
+  }
+})
 
 test('demo data is deterministic without recognition export and refresh only changes the sidecar', async () => {
   const root = directory('recordings')
@@ -127,17 +201,17 @@ test('target and track edits invalidate demo data and failed writes restore the 
   const draft = await trackedDraft()
   await saveDraft(root, draft)
   const folder = await (await root.getDirectoryHandle('B')).getDirectoryHandle('rec-00001')
-  draft.annotation.targetPoseMs = 1150
+  draft.annotation.targetPoses[0].timeMs = 1150
   folder.failNextWrite = demoFeatureName
   await assert.rejects(saveDraft(root, draft), /Write failed/)
   assert.equal((await openDraft(folder)).result.pose, 1.2)
   assert.equal((await refreshDemoFeatures(folder, 'B')).status, 'current')
   folder.files.set('annotation.json', new File([JSON.stringify(draft.annotation)], 'annotation.json'))
   assert.equal((await refreshDemoFeatures(folder, 'B', true)).status, 'outdated')
-  draft.landmarks.frames[0].timestampMs++
+  draft.landmarks.frames[0].hands[0].worldLandmarks[8].x += .001
   folder.files.set('landmarks.json', new File([JSON.stringify(draft.landmarks)], 'landmarks.json'))
   assert.equal((await refreshDemoFeatures(folder, 'B')).status, 'outdated')
-  draft.annotation.targetPoseMs = null
+  draft.annotation.targetPoses[0].timeMs = null
   await saveDraft(root, draft)
   assert.equal(folder.files.has(demoFeatureName), false)
 })

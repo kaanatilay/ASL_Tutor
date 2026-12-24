@@ -7,6 +7,7 @@ import { generateRecordingFeatures, recordingFeatureFile } from '../src/recordin
 import { rightHandReference } from '../src/freeRecognition.js'
 import { demoFeatureName, extractDemoFeatures } from '../src/demoFeatures.js'
 import { generateDemo } from '../src/demoGenerator.js'
+import { readGesture } from '../src/gestureAnnotation.js'
 
 async function statIfPresent(path) {
   try {
@@ -231,7 +232,10 @@ async function readVocabulary(root) {
       if (!/^rec-(?:\d{5,}|[0-9a-f-]{36})$/.test(folder.name)) continue
       try {
         const read = async name => JSON.parse(await (await (await folder.getFileHandle(name)).getFile()).text())
-        const [features, annotation, metadata] = await Promise.all(['features.json', 'annotation.json', 'metadata.json'].map(read))
+        // Motion recordings intentionally have no static recognition file.
+        const annotation = await read('annotation.json')
+        if (readGesture(annotation)?.gestureType === 'motion') continue
+        const [features, metadata] = await Promise.all(['features.json', 'metadata.json'].map(read))
         const reference = rightHandReference(features, annotation, metadata, letter.name, folder.name)
         if (reference) references.push(reference)
         else incompatible++

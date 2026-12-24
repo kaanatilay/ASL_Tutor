@@ -23,7 +23,8 @@ test('local draft API previews without writes, saves four files, and retains the
     await assert.rejects(stat(root), { code: 'ENOENT' })
 
     const file = new File(['video bytes'], 'new.mp4')
-    const result = { letter: 'A', start: 1, end: 2, pose: null, frames: [{ timestampMs: 1000, hands: [] }] }
+    const result = { letter: 'A', start: 1.1, end: 1.3, pose: null,
+      frames: [1100, 1150, 1200, 1250].map(timestampMs => ({ timestampMs, hands: [] })) }
     const draft = await buildDraft(file, 'rec-00001', 3, result)
     const save = (payload = draft, { newDraft = true, generateFeatures = false } = {}) => {
       const body = new FormData()
@@ -145,7 +146,7 @@ test('local draft API previews without writes, saves four files, and retains the
     const approval = { id: 'rec-00001', revision, version: '3d' }
     assert.deepEqual(await (await fetch(reviewedUrl + '&version=3d', { method: 'POST', headers })).json(), { approval })
     assert.deepEqual(await (await fetch(demoUrl, { headers })).json(), { takes: ['rec-00001'], approval })
-    const updated = await buildDraft(file, 'rec-00001', 3, { ...result, end: 1.5 })
+    const updated = await buildDraft(file, 'rec-00001', 3, { ...result, end: 1.25, frames: result.frames.slice(0, 3) })
     assert.equal((await save(updated, { newDraft: false })).status, 200)
     assert.equal((await fetch(reviewedUrl + '&version=3d', { method: 'POST', headers })).status, 409)
     await assert.rejects(stat(featurePath), { code: 'ENOENT' })
@@ -165,6 +166,15 @@ test('local draft API previews without writes, saves four files, and retains the
     assert.equal(stale.status, 409)
     assert.deepEqual(await stale.json(), { id: 'rec-00002' })
     await assert.rejects(stat(folder), { code: 'ENOENT' })
+
+    // Even a normally static letter can carry motion. Do not report these
+    // intentional drafts as broken references in Free Practice.
+    const motion = await buildDraft(file, 'rec-00002', 3, { ...result, targets: [null, 1.2], frames })
+    assert.equal((await save(motion, { generateFeatures: true })).status, 400)
+    assert.equal((await save(motion)).status, 200)
+    assert.deepEqual(await (await fetch(vocabularyUrl, { headers })).json(), { references: [], incompatible: 0 })
+    assert.deepEqual((await readdir(join(root, 'A', 'rec-00002'))).sort(),
+      ['annotation.json', 'landmarks.json', 'metadata.json', 'source.mp4'])
   } finally {
     await new Promise(resolve => server.close(resolve))
     await rm(project, { recursive: true, force: true })

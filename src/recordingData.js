@@ -40,8 +40,11 @@ export function validateRecording(data, recordingId, sha256) {
   return data
 }
 
-// Show the preceding sample only within one sampling interval; never bridge long gaps.
-export function frameAtTime(frames, timestampMs) {
+export const fixedFrameLimitMs = 75
+
+// Each validated source sample lasts until its successor, including empty
+// detections. Retain the legacy 75 ms limit for fixed-rate playback.
+export function frameAtTime(frames, timestampMs, source = false) {
   let low = 0
   let high = frames.length - 1
   let match = null
@@ -50,7 +53,7 @@ export function frameAtTime(frames, timestampMs) {
     if (frames[mid].timestampMs <= timestampMs) { match = frames[mid]; low = mid + 1 }
     else high = mid - 1
   }
-  return match && timestampMs - match.timestampMs <= 75 ? match : null
+  return match && (source || timestampMs - match.timestampMs <= fixedFrameLimitMs) ? match : null
 }
 
 // Await a decoded seek, with a timeout so broken videos cannot leave extraction stuck.

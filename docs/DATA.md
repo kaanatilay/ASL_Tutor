@@ -14,6 +14,90 @@ MediaPipe downloads its runtime and model. Tracking runs in the browser.
 
 ## Prepare a recording
 
+### Choose a saved recording
+
+Choose the letter **before** uploading a video. The Recordings wheel loads
+the last reference selected for that letter in this browser tab, defaulting
+to the highest numbered ID. Use the arrows to wrap through the list or
+select an ID directly. No folder permission is needed for this local library.
+Unsaved changes prompt before switching. Only **Save draft** writes files.
+
+**Open draft** can also import a single recording ID folder. The browser
+may call this an upload. The app validates the files locally. In an embedded
+browser with limited folder access, use the saved reference selector instead.
+
+### Inspect movement and revisit a mark
+
+The bar under the original player changes preview speed only. Times and
+marks always refer to the original recording. Choose 0.1×, 0.25×, 0.5× or
+1× for playback and **Preview interval**. When the browser rejects 0.1×,
+the player uses silent timed seeks. Pause with the button below the video.
+
+With focus on the source player or playback bar, press Space to play or
+pause. Comma steps backward and period steps forward. Stepping pauses and
+checks thumbnails at roughly 8 ms intervals for a changed image. It stops
+after 200 ms or at the clip boundary. This is approximate navigation.
+Identical source frames can be skipped and a thumbnail can miss subtle
+movement. The displayed time is the playhead position, not a frame number.
+
+Click the small jump icon on any set card to pause at its time. This leaves
+the selected editing card unchanged. Select the card itself before using
+**Use current video time** to replace its timestamp.
+
+### Source diagnostics
+
+Under the preview, check dimensions, aspect ratio, file extension (or browser
+type), size and duration. **Analyze video** runs locally on a separate player.
+The file label does not verify the codec. The range shown covers the first
+and last sampled images. Analysis uses up to 12 seconds and resets when the
+file or sample range changes. Results are temporary.
+
+- Distinct images count exact matches at thumbnail size (longest side up to
+  320 pixels) on the tracker's 20 Hz grid. Holds can also repeat images.
+- Playback spacing summarizes the middle 80% of observed consecutive frame
+  timestamp gaps during a short playback probe (up to 32 gaps or 2.5 seconds).
+  Fewer than five gaps or missing browser support gives **Unavailable**.
+  The browser may skip frames. This is not a camera FPS measurement.
+- Brightness is mean grayscale level on a 0–255 scale. Contrast is its
+  standard deviation. Sharpness estimates local edge strength using the
+  mean absolute Laplacian. All three average over sampled thumbnails.
+  Compare similar scenes only. A sharp background can mask finger blur.
+  None of these values rejects a draft or changes tracking.
+
+### Motion drafts
+
+Under **Source diagnostics**, **Auto** uses WebCodecs for supported MP4
+files and explains any compatibility fallback to 20 Hz. **Source frames**
+requires a compatible browser and file. **Fixed 20 Hz** forces the original
+sampler. The source rate is a file average. Analyze video still uses its
+own 20 Hz grid. The selector affects the next Track run only. Check the
+actual method under Tracked interval before choosing Save draft.
+
+New motion tracks record the method and timing in landmarks.json under
+`extraction`. Source timing omits the fixed sample rate and includes the
+frame visible at Start even if its timestamp precedes Start. Reopening
+validates the sequence against the source MP4. End is exclusive.
+Static saves declare `fixed-20hz-v1` with `timing: "fixed"`. Each sample
+must be 50 ms apart starting at Start and continuing up to exclusive End.
+Older untagged recordings still open. The explicit fixed label is omitted
+when computing revision fingerprints so adding it preserves existing links.
+Frame data and tracker settings remain part of the fingerprint.
+Cancellation and inference failures do not launch a second extraction.
+
+Choose **J** or **Z** in Recordings and upload one clip. Confirm **Motion**.
+Set Start and End. Select each target, seek the video and use **Use current
+video time**. Use the plus between cards to add a slot. Marked targets must
+advance in order. You can leave a slot unset and finish it later.
+
+Click **Track**, inspect the overlay and target count, then **Save draft**.
+Wait for the saved path. **Open draft** takes the individual recording ID
+folder. It restores the saved mode, interval, slots and track. After edits,
+track again and save to update the same ID. Upload each new clip separately.
+Switching modes uses a separate ID to protect the original reference.
+Motion drafts do not export static features or participate in Free Practice.
+
+### Static references
+
 1. In **Data preparation → Recordings**, upload a video or choose **Open draft**
    and select its recording ID folder in a browser supporting folder selection.
 2. Choose the letter, mark the start and end, and place Target pose inside the
@@ -106,12 +190,43 @@ A/rec-00001/
 | --- | --- |
 | `source.<extension>` | Original video bytes. The extension follows the uploaded file. |
 | `metadata.json` | ID, letter, source SHA-256 fingerprint, original name, size and duration. |
-| `annotation.json` | Letter, interval boundaries and optional target in milliseconds, plus draft review status. |
+| `annotation.json` | Letter, gesture type, interval boundaries, ordered target poses in milliseconds and draft review status. |
 | `landmarks.json` | Tracker settings and timed frames, including missing hands, image and world points and handedness scores. |
 | `features.json` | Optional versioned static features, target samples, exclusions and both matching vectors. |
 | `demo-features.json` | Automatically derived hand shape, orientation, proximity and approach timing for a usable static target. |
 | `.asl-recording-counter.json` | Library-wide numeric ID counter. IDs can have gaps. Preserve existing IDs when moving files. |
 | `.demo-<letter>.json` | Legacy recording approval pointer. Practice can replay a reviewed 3D recording if its revision still matches. Generated approvals are stored separately. |
+
+### Recording annotation versions
+
+New static saves use annotation schema 2. Both gesture types use
+`targetPoses`, an ordered array of objects with a `timeMs` value. A null time
+preserves an unset slot. Static drafts have exactly one slot before End.
+Motion drafts allow multiple slots with strictly increasing assigned times,
+including either interval boundary. The End marker is a boundary and does
+not guarantee a tracked sample at that exact time.
+
+Schema 1 remains readable as static with a single `targetPoseMs` value.
+Opening does not rewrite files. Resaving through the app writes schema 2.
+Equivalent static targets use the original representation when computing
+demo and benchmark revisions. Metadata and landmark versions stay unchanged.
+
+### Static library migration (6A.2.2)
+
+The local library was upgraded on December 22, 2026. No action is needed
+for an already upgraded checkout. For a restored copy of the original
+complete static library, close active editors and run
+`node tools/migrateAnnotations.js` to rehearse. This one-time tool expects
+static recordings with both recognition and demo files. It does not support
+mixed libraries containing motion or incomplete drafts.
+
+Adding `--write` first verifies a timestamped copy of both libraries under
+`data/backups/`, including hidden files. The manifest lists SHA-256 checksums
+by relative path. The tool changes only legacy annotations and rechecks
+the entire inventory. Keep the backup private and separate from Git. It is
+on the same storage as the originals, so keep an independent copy for
+device failure. To recover, verify the manifest and compare a restored copy
+against the current library before replacing any later edits.
 
 ### Generated demonstrations and backups
 
