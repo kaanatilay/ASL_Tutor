@@ -1,6 +1,6 @@
 # Motion practice design notes
 
-## Milestone 6 roadmap (6B.1 complete · 6B.2.1 next)
+## Milestone 6 roadmap (6B.2 complete · 6B.3.1 proposed)
 
 Use J and Z to build targeted webcam practice from human reference through
 attempt review. Keep static Free Practice working. Phrase practice is a
@@ -553,17 +553,141 @@ audit (32 complete, six interrupted, four missing an endpoint). Tests also
 cover singletons, repeated times, unset slots, shared frames, unavailable
 origins and the exact 75 ms fixed boundary. 226 tests, lint and build passed.
 
+### 6B.2.1 · Displacement and traveled distance
+
+Implemented [distance measurements](NORMALIZATION.md#motion-distances) in memory.
+Recalculated all 21 landmarks from saved coordinates for 14 motion-median
+and 13 open-hand tracks. All 16,212 numerical and availability checks passed.
+With open-hand scaling, J44 pinky displacement was 2.33 versus 6.49 traveled,
+and Z45 index displacement was 3.38 versus 9.77 traveled. Both were complete.
+Z43 index displacement was 3.24 with 4.75 observed across separate runs.
+The full path length remains unknown. These examples are diagnostic only.
+
+### 6B.2.2 · Direction and turns
+
+Checked 21,210 landmark steps across 14 motion-median and 13 open-hand
+tracks, including turn comparisons using vector cross and dot products.
+Rounded target interval headings in source image degrees were −178, 82, 19
+for J44 pinky and −169, 37, −176 for Z45 index.
+
+Across 14 signing fingertips (open hand where available, median for Z42),
+short-step exclusion changed the available evidence as follows.
+
+| Minimum length | Headings | Turns | Absolute turns ≥90° |
+| --- | ---: | ---: | ---: |
+| 0 | 508 | 487 | 37 |
+| 0.01 | 497 | 472 | 32 |
+| 0.02 | 471 | 434 | 22 |
+| 0.05 | 403 | 364 | 12 |
+
+These counts cannot distinguish jitter from genuine turns. Keep the default
+at zero and compare candidate turns against marked poses before tuning.
+
+### 6B.2.3 · Turning points and curvature
+
+Checked 28,939 supported angle estimates at spans of 0.25 and 0.5 hand
+units across 14 median and 13 open-hand tracks. For comparison with marks,
+use open-hand where available and median for Z42. Rank signing fingertip
+peaks by absolute angle, then order the strongest two by time.
+
+On Z45 and Z50–53 both peaks were within one sample of the two interior
+target samples at both spans. Z42 and Z43 lacked two supported peaks.
+On J44 and J46–49 only 3/10 interior marks were within one sample at
+0.5 and 0/10 at 0.25. J44 had a late 177° reversal candidate at 0.25
+that dropped out of the strongest pair at 0.5. Its cause is unverified.
+J40 lacked interior endpoint data and J41 lacked a pair of peaks.
+Keep marks independent. Evaluate J as a distributed bend before considering
+any automatic suggestions. These are descriptive results on one dataset.
+
+### 6B.2.4 · Movement extent and segment proportions
+
+Checked 1,764 complete landmark ranges across 14 motion-median and 13
+open-hand tracks. Aspect ratios and stroke shares agreed between scales.
+Stretching timestamps to 150% preserved measurements on identical samples.
+Actual speed variation and changes in sampling density remain untested here.
+J40–41 and Z42–43 lacked whole gesture bounds and stroke shares.
+Any individually complete intervals retained their own measurements.
+
+Open-hand results for complete pinky (J) and index (Z) paths. Shares are
+percentages of traveled distance between successive marks, rounded separately.
+
+| Clip | Condition | Width | Height | W/H | Shares (%) |
+| --- | --- | ---: | ---: | ---: | --- |
+| J44 | Primary | 2.72 | 2.59 | 1.05 | 20.8 / 41.9 / 37.3 |
+| J46 | Center | 3.14 | 2.91 | 1.08 | 16.1 / 59.0 / 24.9 |
+| J47 | Near | 2.02 | 2.30 | 0.88 | 31.9 / 50.2 / 17.9 |
+| J48 | Far | 2.21 | 2.16 | 1.02 | 31.5 / 41.1 / 27.4 |
+| J49 | Offset | 2.77 | 2.61 | 1.06 | 23.6 / 56.9 / 19.5 |
+| Z45 | Primary | 3.10 | 2.18 | 1.42 | 30.6 / 37.4 / 32.1 |
+| Z50 | Center | 3.37 | 2.12 | 1.59 | 31.2 / 39.9 / 29.0 |
+| Z51 | Near | 2.70 | 1.39 | 1.95 | 33.6 / 33.7 / 32.7 |
+| Z52 | Far | 3.39 | 2.15 | 1.57 | 30.1 / 35.4 / 34.5 |
+| Z53 | Offset | 2.33 | 1.81 | 1.29 | 30.4 / 39.6 / 30.0 |
+
+Investigate stroke shares for Z and overall aspect for J. Variation may
+include execution, mark placement and jitter. Avoid scoring cutoffs.
+
+### 6B.2.5 · Noise and smoothing investigation
+
+Tools-only replay in tools/motionSmoothing.js. Call compareSmoothing(track,
+landmark) with a normalized track and pinky tip 20 for J or index tip 8 for Z.
+Replayed 14 median and 13 calibrated tracks with input equality checks.
+Report calibrated tracks except Z42 (median). All methods reset at gaps.
+
+| Method | Sharp turns across 14 after holds collapsed | Mean path change on 10 complete clips | Z corners within one sample | J44 / J48 final upward recovery |
+| --- | ---: | ---: | ---: | ---: |
+| Raw | 37 | 0% | 10/10 | .270 / .160 |
+| Hold until .02 units from last accepted point | 31 | −0.32% | 10/10 | .249 / .160 |
+| Trailing three samples | 14 | −3.50% | 7/10 | .258 / .110 |
+| Adaptive exponential, 80 to 8 ms | 17 | −1.85% | 9/10 | .244 / .141 |
+
+Use the 6B.2.3 strongest pair at span .5. Recovery measures the greatest
+rise from a prior low during the final interval. The threshold yielded only
+21 adjacent turns ≥90° before collapsing holds. Ten reappeared after skipping
+duplicate positions. Fewer turns alone cannot establish noise removal.
+Across five Z clips, mean per-stroke population standard deviation of
+shares was 1.87, 1.90, 1.84 and 1.86 percentage points respectively.
+J aspect ratio spread stayed around .07–.08. No clear consistency gain.
+
+Controlled 20 Hz replay, 41 samples alternating ±.008 units at rest:
+apparent travel .640, 0, .213, .205 respectively. For steady ramps of
+0.1 / 1 / 5 units per second, mean position lag over the last 21 samples
+in ms was raw 0/0/0, threshold 88/0/0, average 50/50/50, adaptive 54/30/<1.
+These are synthetic position offsets divided by speed, not webcam latency.
+Keep raw authoritative. Carry threshold and adaptive into validation only.
+
+### 6B.2.6 · Controlled trajectory validation
+
+Call validateTrajectory(landmarks, times, selected, letter) in
+tools/motionValidation.js for a complete four-mark J or Z. Checked clips
+44–53 with both open-hand and motion-median scales. Clips 40–43 separately
+retained null whole-path lengths. The following results use open-hand
+scales and compare each method with its own original signing fingertip.
+
+| Probe | Raw | Threshold | Adaptive |
+| --- | ---: | ---: | ---: |
+| 1.5× timestamps, maximum absolute length change | 0% | 0% | 0.47% |
+| Periodic ±.008 per axis, mean absolute length change | 0.93% | 1.03% | 0.39% |
+| Alternate samples removed except marks, mean length change | −1.46% | −1.31% | −0.86% |
+| Reverse coordinates, maximum heading error from 180° | 0° | 0.22° | 1.80° |
+| Half J final vertical motion, mean recovery retained | 50% | 49.11% | 49.16% |
+| Shorten Z middle stroke 30%, mean share change in percentage points | −7.87 | −7.87 | −7.96 |
+
+Shrinking image coordinates about frame center and calibration by 20%
+preserved all 20,370 normalized landmark positions to 1e-9. Removing a
+middle observation withheld full length and shares for every method.
+Sparse replay shortened raw length up to 6.05% even with marks protected.
+These probes isolate geometry and timing. They cannot reproduce tracker
+errors from a real change in signing speed, depth or camera frame rate.
+
+Keep raw geometry authoritative. Adaptive remains a candidate for display
+because it reduced jitter sensitivity but changed timing-dependent results.
+No default filter, scoring thresholds or persistent features introduced.
+
 Proposed next steps, each subject to review:
 
-1. 6B.2.1 measure displacement and traveled distance for all 21 landmarks
-   in memory. Report continuous runs, adjacent target intervals and the
-   whole gesture separately. Preserve endpoint displacement across gaps
-   and label partial distances separately from complete paths.
-2. 6B.2.2–6B.2.4 examine direction changes, turning points, curvature,
-   movement extent and segment proportions.
-3. 6B.2.5–6B.2.6 investigate noise and smoothing, then validate the
-   trajectory measurements against the raw paths.
-4. Continue 6B.3–6B.5 with orientation and timing, reusable measurements
+1. 6B.3.1 audit palm orientation continuity and reliability on J/Z.
+2. Continue 6B.3–6B.5 with orientation and timing, reusable measurements
    and validation.
 
 Defer 6B.0.5 and 6B.0.6 until experiments or new clips justify revisiting

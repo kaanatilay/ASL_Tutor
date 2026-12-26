@@ -238,6 +238,52 @@ Checks to do on real drafts:
   rule on paired examples before combining those references. For J and Z, retain
   the timed motion and decide separately which path measurements are useful.
 
+## Motion distances
+
+`measureMotionDistances(track)` reports all 21 landmarks for each continuous
+run, adjacent target interval and the whole marked gesture. In the selected
+2D hand-size units, `dx` and `dy` are end minus start and `displacement`
+is their straight-line magnitude. Valid endpoints suffice even across gaps.
+
+`observedDistance` sums consecutive steps within runs. Assign each step
+to the interval containing its arrival time (start excluded, end included).
+`traveledDistance` requires a complete path. No observed step yields null,
+while a stationary observed step yields zero. Sampling can miss curves and
+tracking jitter can add length. No smoothing or scoring is applied.
+
+## Motion directions
+
+`measureMotionDirections(track, minStep = 0)` measures clockwise degrees
+from image right (+90 down, −90 up) for each observed step and each net
+target or gesture displacement. Net headings may span gaps. Turns use
+adjacent steps in one run, with the shared sample at the new step's
+`fromIndex`. Signed changes wrap into (−180, 180]. Exactly 180 has no
+inferred turn side. Missing endpoints, stationary vectors and lengths
+below the optional hand-unit floor have null headings and cannot form turns.
+Measured headings carry no guarantee of reliability.
+
+## Turning points and curvature
+
+`measureMotionTurns(track, span)` walks each landmark within each run.
+It keeps the first observation of exact holds and locates points one span
+of traveled distance before and after each sample by linear interpolation
+inside observed steps. The signed angle between the two resulting chords
+uses the image convention above. Curvature is this angle in radians divided
+by span, a scale-dependent estimate in inverse hand units. Missing support
+or a collapsed chord yields null. A peak requires both neighboring estimates
+and an absolute angle larger than the previous and at least as large as the
+next. Small fluctuations can qualify. Peaks are exploratory only.
+
+## Motion proportions
+
+`measureMotionProportions(track)` uses the distance module's complete
+intervals and gesture. Width and height span all included observations
+in image axes, in normalized hand units. Aspect ratio is width divided
+by height, null for zero height. Each landmark's interval pathShare is
+its traveled distance divided by its whole path length. A zero total or
+any incomplete interval leaves all shares null. Complete ranges retain
+their own bounds even if other ranges have gaps.
+
 ## Maintaining the recipe
 
 Record decisions and observed results here as we review V2. Version a recipe

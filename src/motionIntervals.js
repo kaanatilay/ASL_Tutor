@@ -25,10 +25,11 @@ export function analyzeMotionIntervals(track) {
     membership.set(index, run)
   }
 
-  // Classify neighboring slots only. Never jump over an unset target.
-  // Endpoint displacement remains available across a tracking interruption.
-  const intervals = targets.slice(1).map((to, i) => {
+  // Use the same endpoint rules for a target pair and the entire gesture.
+  // Displacement remains available across a tracking interruption.
+  function describe(i, j) {
     const from = targets[i]
+    const to = targets[j]
     const start = membership.get(from.sampleIndex)
     const end = membership.get(to.sampleIndex)
     const unset = from.timeMs === null || to.timeMs === null
@@ -38,15 +39,16 @@ export function analyzeMotionIntervals(track) {
     else if (!start || !end) status = 'missing-endpoint'
     else if (durationMs <= 0 || samples[to.sampleIndex].sampleMs <= samples[from.sampleIndex].sampleMs) {
       status = 'insufficient-samples'
-    }
-    else if (start !== end) status = 'interrupted'
+    } else if (start !== end) status = 'interrupted'
     else status = 'complete'
     return {
-      fromTarget: i + 1, toTarget: i + 2, durationMs, status,
+      fromTarget: i + 1, toTarget: j + 1, durationMs, status,
       fromIndex: from.sampleIndex, toIndex: to.sampleIndex,
       canMeasureDisplacement: status === 'complete' || status === 'interrupted',
       canMeasurePath: status === 'complete',
     }
-  })
-  return { ready: true, runs, intervals }
+  }
+  // Preserve every adjacent slot even when an interior target is unset.
+  const intervals = targets.slice(1).map((_, i) => describe(i, i + 1))
+  return { ready: true, runs, intervals, gesture: describe(0, targets.length - 1) }
 }

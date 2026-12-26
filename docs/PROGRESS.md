@@ -1,11 +1,24 @@
 # ASL Tutor progress
 
-**[Motion normalization 6B.1](MOTION.md) complete through 6B.1.5.1.**
-Next after the Git checkpoint is 6B.2.1, displacement and traveled distance.
-No trajectory measurement implementation has started.
-The [normalization guide](NORMALIZATION.md) documents the in-memory contract.
-32 of 42 adjacent target intervals had uninterrupted tracking. Shared
-gap handling matched the audit. 226 tests, lint and build passed.
+**[Trajectory measurements 6B.2](MOTION.md) complete through 6B.2.6.**
+Eight controlled probes on ten complete recordings support retaining raw
+geometry. All four incomplete tracks retained unavailable full lengths.
+252 tests, lint and build passed. Next proposed step is 6B.3.1, a palm
+orientation audit. No reference data was changed.
+
+Verified [extent and stroke proportions](NORMALIZATION.md#motion-proportions)
+on 14 recordings, including controlled timestamp stretching.
+
+Compared [turns and curvature](NORMALIZATION.md#turning-points-and-curvature)
+with manual marks. Peaks aligned consistently on five well-tracked Z clips.
+J needs further study.
+
+Verified [headings and turns](NORMALIZATION.md#motion-directions) across
+14 recordings. Short-step exclusion remains experimental.
+
+Verified [displacement and traveled distance](NORMALIZATION.md#motion-distances)
+against all 14 J/Z recordings. Of 42 target intervals, 32 were complete,
+six interrupted and four missing an endpoint.
 All eight new clips had complete tracking and calibration on both ends.
 Use J46/Z50 for same-session comparisons. Keep J44/Z45 primary.
 All 140 controlled movement checks passed. Repeated frames during one
