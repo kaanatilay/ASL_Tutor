@@ -1,6 +1,6 @@
 # Motion practice design notes
 
-## Milestone 6 roadmap (6B.0.4.2 accepted · 6B.0.4.3 proposed)
+## Milestone 6 roadmap (6B.1 complete · 6B.2.1 next)
 
 Use J and Z to build targeted webcam practice from human reference through
 attempt review. Keep static Free Practice working. Phrase practice is a
@@ -238,20 +238,348 @@ Faded areas show context. Crowded labels hide while their ticks remain.
 Chrome component checks covered J44, J41, Z43, incomplete marks, collapse,
 seeking, 320 px width and static A. All 202 tests passed.
 
+### 6B.0.4.3 · Target reliability cards
+
+After Track, inspect each target before saving or on a reopened draft.
+Click a timed card to pause and seek the tracked preview. Unset cards stay
+disabled. Chrome checks covered all six references, static A, unset cards,
+narrow widths and an unsaved J44 target edit followed by retracking.
+
+### 6B.0.4.3 follow-up · Instant target updates
+
+Motion target edits now reuse the current interval and extraction settings.
+Invalid order hides diagnostics and saving until corrected. Changing a
+boundary still clears the track. Chrome checks covered all six references,
+static A and J44 slot edits, invalid order recovery and a mock save with
+updated times and unchanged frame data. The current J41 draft has 52
+samples, 85.1% coverage and T3 missing. Earlier comparisons describe
+the previous draft.
+
+**Jump to pose** now sits beside **Preview interval** in the editor.
+Chrome checks on static A and motion J44 verified paused jumps during
+interval playback for Start, End and a target, plus disabled unset marks.
+
+### 6B.0.4.4 · Fingertip paths
+
+Complete and progressive overlays use raw image coordinates between the
+first and last marks. Unusable spans break the line. Only usable targets
+receive numbered markers. J44 yielded 41 points and Z45 yielded 44, each
+in one segment. The revised J41 has four usable targets and a 128 ms gap
+between them. Chrome checks covered all six motion references and static A.
+205 tests passed. These paths are for inspection, not scoring.
+
+### 6B.0.4.5 · Six-reference review
+
+The user rated the primary Z path perfect and the primary J path pretty
+good. Keep both raw paths as the baseline. All six clips passed checks
+for target-to-frame alignment and breaks over unreliable tracking. J40,
+J41, J44 had 3, 2, 1 segments. Z42, Z43, Z45 had 3, 4, 1 respectively.
+Some alternate landmarks put numbered badges across the image edge.
+Inset the badge only and point back to the measured location. Canvas
+geometry checks passed for six landmarks per clip at 280, 480 and 960 px.
+206 tests passed. This review does not establish gesture accuracy.
+
+### 6B.1.1 · Read-only normalization comparison
+
+Opened all six 1280 × 720 sources and used 130 usable samples across
+marked segments. No interpolation across gaps. Image x and y were scaled
+by width and height respectively. The experimental depth-aware estimate
+uses image landmark z times width as a proxy, without assuming metric depth.
+For each sample take the root mean square (RMS) of the ten pairwise
+distances among wrist and finger bases (0, 5, 9, 13, 17). Use one median
+size over the usable samples of each attempt. Subtract the wrist at the
+first mark from each 2D point and divide by this size. Keep the existing
+local 3D handshape and orientation separately. All six first marks were
+usable. Flag an unavailable origin rather than quietly skipping a prefix.
+
+| Clip | Usable samples | Width spread | Depth-aware RMS spread | Median size | T1–2 / T2–3 / T3–4 distances in size units |
+| --- | ---: | ---: | ---: | ---: | --- |
+| J40 | 9 | 63.0% | 5.4% | 74.6 | — / — / — |
+| J41 | 12 | 46.6% | 19.1% | 77.6 | 1.66 / 1.98 / 0.40 |
+| J44 | 41 | 44.6% | 14.5% | 71.5 | 1.61 / 2.17 / 2.18 |
+| Z42 | 9 | 26.5% | 9.3% | 82.9 | 3.73 / 4.36 / — |
+| Z43 | 15 | 22.5% | 13.5% | 88.4 | 3.12 / 3.24 / 2.72 |
+| Z45 | 44 | 11.1% | 14.9% | 79.9 | 3.14 / 3.76 / 3.21 |
+
+Distances are endpoint chords, not observed paths through gaps. Spread
+is (90th percentile minus 10th percentile) / median within each clip.
+Median spreads across clips were 35.5% for 2D palm width, 18.3% for 2D
+pairwise RMS, 15.4% for longest 2D palm distance and 14.0% for depth-aware
+RMS. Rotating each initial estimated palm rigidly about its vertical axis
+in 30° steps from 0° to 150° preserved 3D distances by construction.
+Real depth estimates still fluctuate. Keep the longest 2D distance as a
+comparison candidate and test other signers and distances before settling.
+
+Synthetic coordinate checks, without rerunning detection:
+
+- Translation (+110, −65 px) changed raw positions by 127.8 px. An initial
+  wrist origin removed it but retained a mean per-clip RMS difference of
+  50.5 px under uniform scaling by 0.7 or 1.3. With the median size
+  divisor, worst RMS difference across scale and translation trials was
+  below 1e-12 size units. Depth was scaled along with the image.
+- Reducing wrist travel by 25% while keeping the local pose fixed left
+  local features unchanged and produced a mean 0.425 size-unit difference
+  in the global path. Separately translating each whole hand to make the
+  fingertip trace 75% or 125% of its extent preserved both ratios on
+  all six clips. These are sensitivity checks, not acceptance thresholds.
+- Preserve relative segment proportions and overall extent in hand units.
+  Calibrate tolerances separately on labeled attempts, with tracking
+  gaps distinguished from motion mistakes. Avoid rescaling each stroke
+  to fit the target or imposing these four author marks on every learner.
+
+### 6B.1.1.1 · Open-hand calibration feasibility
+
+Reprocessed all 814 full-video frames in memory with the source tracker.
+The user described relaxed open hands before and often after signing.
+Search outside T1–last only. Use the first qualifying window on each
+side. Do not include the transition or calibration in gesture measurements.
+Use the wrist at T1 for the origin, independently of calibration position.
+
+Exploratory checks for these right-hand clips: one usable right hand,
+palm normal z at least 0.85, each non-thumb finger base-to-tip distance
+at least 87% of its joint chain length, gaps at most 100 ms, RMS size
+spread at most 10%, wrist bounding-box diagonal at most 25% of median
+size. These gates detect candidates, not verified poses or scoring limits.
+Compare the same depth-aware size estimator as 6B.1.1 in both phases.
+
+| Clip | First stable lead-in (s) | Open size | End size | Saved motion size | Open spread |
+| --- | --- | ---: | ---: | ---: | ---: |
+| J40 | 1.456–1.904 | 98.41 | — | 74.60 | 2.89% |
+| J41 | 1.664–2.112 | 98.91 | — | 77.57 | 1.02% |
+| J44 | 1.360–1.792 | 88.41 | 88.01 | 71.48 | 4.33% |
+| Z42 | — | — | — | 82.90 | — |
+| Z43 | 1.328–1.792 | 95.19 | 98.90 | 88.39 | 2.80% |
+| Z45 | 1.568–2.000 | 84.16 | 84.37 | 79.86 | 2.01% |
+
+Minimum 400 ms. Five lead-ins and three endings passed. None of the
+saved tracks alone supplied a qualifying lead-in. At 500 ms four lead-ins
+passed (J44 dropped out), at 750 ms none passed. Z42 had a shorter
+candidate at 2240–2512 ms. No need to overwrite tracks or require an ending.
+The two primary start/end scales agreed within 0.5%. Motion medians from
+the full-video rerun were 71.20 and 79.86 for J44 and Z45. Open windows
+were selected for stability, so spread alone cannot prove accuracy.
+Distance changes, pose and tracker bias are confounded. No cross-signer
+or real distance validation yet.
+
+### 6B.1.2.1 · Shared open-hand detector
+
+`src/openHandCalibration.js` accepts captured frames in timestamp order.
+Use a fresh detector per targeted motion attempt, including one per phrase.
+The reference helper stops before T1. Both paths use the same first stable
+400 ms window, baseline size and readiness reasons. A failed check describes
+the current window, not necessarily the entire clip. The calibration pose
+is a relaxed open hand for every gesture. Exclude the transition into the
+starting handshape and establish movement origin at the gesture itself.
+
+Full-source Chrome replay and incremental input agreed across all six clips.
+Z42 had no qualifying hold. Both primary clips calibrated. Real webcam
+integration and left-hand validation are pending. No saved schema changes.
+
+### 6B.1.2.2 · Paired scale selection
+
+`estimateMotionScales` in `src/motionScale.js` retains an independent
+open-hand baseline and a median across valid usable samples from first
+through last mark. Both use the same palm-size and spread definitions.
+Provide each track's own dimensions, hand side and attempt-specific
+calibration. Resolution or hand changes invalidate that baseline.
+
+`selectMotionScales` returns two fixed scales using one method. Prefer
+paired open hands. Otherwise use both motion medians and report why.
+If a median is required but missing, withhold both values. Selection
+does not alter the locked calibration. Scale availability alone does
+not establish sufficient movement coverage for scoring.
+
+Verified all six full-video calibrations and saved track medians against
+the 6B.1.1.1 table. Across 36 ordered pairs including self-pairs, 25 used
+open hands and all 11 involving Z42 used medians. These checks tested
+selection only. 215 tests, lint and build passed. No saved schema changes.
+
+### 6B.1.2.3 · Movement normalization
+
+`normalizeMovement` in `src/motionNormalization.js` uses the wrist visible
+at the first gesture mark and the selected fixed divisor. Subtract that
+wrist in image coordinates, multiply x by width and y by height, and divide
+both by the same hand size. This preserves the image axes and proportions.
+Hand-relative depth cannot provide absolute travel toward the camera.
+Retain clipped visibility times, original frame timestamps and explicit
+gaps. Target slots link to usable samples by index. Missing boundaries
+or an unreliable origin prevent normalization.
+
+All 36 pairings passed using saved tracks and the earlier measured calibration
+scales. All 130 usable frames and 21 usable targets matched trajectory
+extraction. The three other targets stayed unavailable. Synthetic checks
+covered camera shift, zoom, shorter wrist travel and missing data. 220 tests,
+lint and build passed. No UI or recording changes.
+
+**Proposed reference storage for 6B.4.** After validating the method,
+generate versioned derived measurements for trusted motion references.
+Reuse saved landmarks for gesture frames and recover calibration from the
+source lead-in where needed. Keep one continuous normalized sequence with
+target time/index links, gap reasons, origin and both scale estimates.
+Record which divisor produced the sequence so a paired fallback can rescale
+it without retracking. Tie the export to source, annotation, tracking and
+algorithm revisions, and invalidate stale measurements after edits.
+Decide the exact schema and backup/reprocessing workflow at that milestone.
+Learner attempts remain temporary.
+
+### 6B.1.2.4 · Combined motion measurements
+
+`normalizeMotion` returns the movement sequence with local 3D handshape
+and palm axes from the same quality-checked frame. Each usable sample has
+21 image-plane movement points and 21 wrist-relative 3D points. Missing
+or uncertain samples retain timing and reason with all three channels null.
+Target indices still refer to this sequence. The movement-only API remains
+available. No storage, UI or scoring changes.
+
+Verified all 36 scale pairings using the previously measured baselines.
+Across six references, 130 usable samples and 21 of 24 targets matched
+the original track. Reconstructed 3D positions from the local coordinates,
+axes and original wrist and palm width within 1e-10 m of tracker output.
+This checks numerical consistency only. Synthetic tests separated travel,
+rotation and articulation. 223 tests, lint and build passed.
+
+### 6B.1.3.1 · Controlled position and scale checks
+
+Replayed the six full sources for calibration and used saved gesture
+tracks. Applied 11 image-coordinate transforms to both phases per clip.
+Moved by ±160 px horizontally or ±90 px vertically, zoomed by 0.7 or
+1.3 around center, fit to 640×360, 1920×1080 or 960×720 with aspect
+ratio preserved, and combined shifts with zoom and resizing. Scaled image
+depth consistently with width. World landmarks, times and detections
+remained fixed. No simulated cropping, redetection or perspective change.
+
+For each transform, tested all four calibration availability combinations
+on the five qualifying clips and the actual fallback on Z42. All 231
+comparisons passed (55 open-hand, 176 paired medians). Peak 2D error
+across 113,883 landmark comparisons was below 3e-15 hand-size units.
+Target links, gaps, local handshape, palm axes and calibration windows
+were unchanged. This establishes coordinate consistency only.
+
+Control on the five calibrated clips: applying ±10% apparent scale change
+only after calibration changed visible fingertip path length by ±10%.
+Do not interpret camera-distance drift as gesture error without evidence.
+
+### 6B.1.3.2 · Real camera variation
+
+Eight new 1280 × 720 source-timed drafts opened with verified video hashes.
+All 32 targets and 400 in-motion samples were usable with no tracking gaps.
+Full-source replay found opening and closing calibration in all eight.
+Conditions follow the user's upload order. No centered repeats were recorded.
+
+| Clip | Condition | Samples | Opening size | Closing change | Raw / median / open path difference (%) |
+| --- | --- | ---: | ---: | ---: | --- |
+| J46 | Center | 35 | 95.40 | +7.65% | Reference |
+| J47 | Near | 40 | 186.31 | −7.87% | 49.2 / 26.1 / 28.1 |
+| J48 | Far | 53 | 78.46 | +0.95% | 34.4 / 44.3 / 44.3 |
+| J49 | Offset | 32 | 84.65 | +5.71% | 202.1 / 30.2 / 30.6 |
+| Z50 | Center | 65 | 87.82 | −2.27% | Reference |
+| Z51 | Near | 61 | 154.62 | −6.53% | 68.5 / 32.4 / 32.1 |
+| Z52 | Far | 63 | 67.99 | +2.66% | 39.4 / 27.9 / 27.9 |
+| Z53 | Offset | 51 | 96.80 | −1.73% | 165.8 / 21.3 / 21.4 |
+
+Resampled pinky (J) and index (Z) paths at 101 equal fractions of traveled
+distance per clip. Report RMS point separation divided by RMS displacement
+from the centered clip's first fingertip point. These are descriptive
+differences, not scores. Mean over six comparisons: raw 93.22%, initial
+wrist translation only 47.30%, paired median 30.37%, paired open 30.75%.
+Both helped in five of six cases. J48 retained a smaller final upturn.
+Mean local handshape RMS separation at the four targets ranged from
+0.20–0.48 palm widths for J and 0.08–0.13 for Z. Mean palm rotation
+differences ranged from 12–26° for J and 10–16° for Z. Timing, execution,
+mark placement and camera effects remain confounded. No scoring cutoffs.
+
+Retain J44/Z45 as primary. Their opening/closing size changes were −0.45%
+and +0.25%. Mean calibrated path RMS distance to the other four clips of
+the same letter was 0.57 versus 0.80 for J46 and 0.36 versus 0.47 for Z50
+in hand-size units. Keep J46/Z50 as centered comparison references.
+Revisit same-condition repeats before tuning tolerances.
+
+### 6B.1.4 · Meaningful movement preservation
+
+The user confirmed J44 and Z45 as primary references. Tested the ten
+continuous tracks (44–53) with measured opening scales from 6B.1.3.2 and
+independently recomputed motion medians. Each clip had six shared edits
+and one letter-specific edit. All 140 in-memory comparisons passed at
+1e-9 numerical tolerance. These are coordinate perturbations with fixed
+detections, not learner attempts or evidence for scoring thresholds.
+
+| Edit | Verified result |
+| --- | --- |
+| Translate each hand to contract its signing fingertip path around T1 | 75% of original path length |
+| Contract Z after T3 | Earlier samples unchanged, final stroke 60% of original |
+| Hold J fingertip height after the lowest point | Final upturn removed, horizontal path retained |
+| Reverse measured poses in the original time slots | Reversed step vectors and unchanged total length |
+| Add vertical sinusoidal detours between target samples | All four target poses unchanged, intermediate deviation about 0.5 calibrated units |
+| Rotate the middle fingertip 45° around its last joint in both coordinate planes | Local handshape changed while signing fingertip path and palm axes stayed fixed |
+| Roll the palm 30° about the wrist in the image and world planes | Orientation changed 30°, local handshape stayed fixed and fingertip movement changed |
+| Stretch timestamps to 150% duration | Same geometry, longer timing |
+
+J48 rose 0.160 calibrated units from the low point at peak and finished
+only 0.077 above it. J44 rose and finished 0.270 above it. Evaluate turns
+throughout the path rather than relying solely on endpoints.
+
+Additional timing control: doubled the T3–T4 sample interval sequence
+by repeating each frame once before the next frame and stretching the
+timestamps. Geometry and calibrated path length were unchanged. Median
+fallback path lengths varied −1.25% to +1.85% because holds reweight
+the size estimate. Keep calibration primary. Revisit before setting
+tolerances. For scoring, distinguish related signals to avoid duplicate
+penalties, especially fingertip displacement caused by palm rotation.
+
+### 6B.1.5 · Normalization architecture review
+
+Keep the current math and separate channels. The [in-memory contract](NORMALIZATION.md#motion-normalization-contract)
+defines inputs, units and readiness limits. Storage remains deferred to 6B.4.
+
+Audit of 14 tracks with motion medians found 530 usable samples, 53 of 56
+usable targets and 22 continuous runs. J40 had one isolated point. Of 42
+adjacent target pairs, 32 had continuous observations, six had gaps between
+usable endpoints and four lacked an endpoint. J41 had a gap between T2
+and T3. All three Z43 intervals had gaps. Joining across them would add
+148% to the observed index path length in a deliberately naive calculation.
+
+Two marks can resolve to the same image. At exactly 75 ms in a sparse
+legacy fixed track, normalization can retain a zero-duration origin while
+median estimation skips it. Explicit 20 Hz grids and all 14 WebCodecs
+tracks are unaffected. Preserve boundary points for inspection and define
+which intervals support timing measurements.
+
+### 6B.1.5.1 · Continuous runs and interval reliability
+
+Implemented [interval analysis](NORMALIZATION.md#continuous-observations-and-target-intervals)
+and shared mark-boundary selection. Verified all 22 runs against preview
+sample timestamps and all 42 interval classifications against the prior
+audit (32 complete, six interrupted, four missing an endpoint). Tests also
+cover singletons, repeated times, unset slots, shared frames, unavailable
+origins and the exact 75 ms fixed boundary. 226 tests, lint and build passed.
+
 Proposed next steps, each subject to review:
 
-1. 6B.0.4.3 add numbered cards below the timeline with time, status and
-   reason. Selecting a marked card pauses and seeks the tracked preview.
-   Keep unset slots visible and inactive. Verify against J44, J41, Z43
-   and an incomplete draft. Follow with
-   complete and progressive fingertip paths (.4), then six-clip review (.5).
-2. Continue 6B.1–6B.5 with normalization, trajectories, orientation and
-   timing, reusable measurements and validation.
+1. 6B.2.1 measure displacement and traveled distance for all 21 landmarks
+   in memory. Report continuous runs, adjacent target intervals and the
+   whole gesture separately. Preserve endpoint displacement across gaps
+   and label partial distances separately from complete paths.
+2. 6B.2.2–6B.2.4 examine direction changes, turning points, curvature,
+   movement extent and segment proportions.
+3. 6B.2.5–6B.2.6 investigate noise and smoothing, then validate the
+   trajectory measurements against the raw paths.
+4. Continue 6B.3–6B.5 with orientation and timing, reusable measurements
+   and validation.
 
 Defer 6B.0.5 and 6B.0.6 until experiments or new clips justify revisiting
 format compatibility, lighting, capture speed, preprocessing and defaults.
 
 ### Deferred until the full Milestone 6 plan is complete
+
+- [ ] After 6G, investigate initial camera-session calibration across all
+  practice modes. Test whether a few guided poses improve person-specific
+  hand measurements and tracking readiness enough to justify the setup.
+  Keep this separate from the brief open-hand hold before each motion
+  attempt. Preserve uninterrupted static Free Practice between letters.
+
+Revisit the Data Preparation layout with the user after hands-on use.
+Identify frequently used controls and which video, targets and diagnostics
+need to stay visible together without scrolling before rearranging panels.
 
 Schedule a project-wide maintenance review after 6G. Audit data integrity,
 links between recordings and derived files, backups, redundant files and

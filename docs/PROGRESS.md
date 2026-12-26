@@ -1,16 +1,33 @@
 # ASL Tutor progress
 
-**[Motion diagnostics panel 6B.0.4.2](MOTION.md) accepted at review.**
-The engine reproduced coverage and target counts on all six motion drafts.
+**[Motion normalization 6B.1](MOTION.md) complete through 6B.1.5.1.**
+Next after the Git checkpoint is 6B.2.1, displacement and traveled distance.
+No trajectory measurement implementation has started.
+The [normalization guide](NORMALIZATION.md) documents the in-memory contract.
+32 of 42 adjacent target intervals had uninterrupted tracking. Shared
+gap handling matched the audit. 226 tests, lint and build passed.
+All eight new clips had complete tracking and calibration on both ends.
+Use J46/Z50 for same-session comparisons. Keep J44/Z45 primary.
+All 140 controlled movement checks passed. Repeated frames during one
+stroke shifted median-based path length by up to 1.85%. The open-hand
+baseline stayed fixed. Reference
+storage is proposed for 6B.4. At 6B.1.2.4 all 223 tests,
+lint and build passed. Initial camera-session calibration across modes
+is a separate to-do after 6G. Tolerances still need labeled attempts.
+The engine reproduced coverage and target counts on the original six motion drafts.
 Motion previews now include the summary and seekable quality timeline.
-Target reliability cards and jumps are next in 6B.0.4.3.
-All 38 static tracks declare fixed 20 Hz timing. All six J/Z drafts now
+Motion target edits refresh diagnostics without retracking the same interval.
+Jump to pose pauses the source preview at the selected static or motion mark.
+The primary paths were accepted. Edge badges now stay inside the image.
+At 6B.0.4.5, 206 tests, lint and build passed.
+Revisit layout and scrolling after Milestone 6 based on actual usage.
+All 38 static tracks declare fixed 20 Hz timing. All 14 J/Z drafts now
 use WebCodecs source timing. Use J 44 and Z 45 as primary development
 references. Both retained all four targets. Backup details are in the local handoff.
 WebCodecs reduced total tracking time by 32.6% across two seven-clip passes.
 Coverage gains varied by clip. Auto prefers source timing for supported
 motion recordings. Static references still use fixed 20 Hz.
-All 38 static recordings and six motion drafts use version 2 annotations.
+All 38 static recordings and 14 motion drafts use version 2 annotations.
 The editor supports source diagnostics, slow playback, approximate image
 stepping and jumps to marked times.
 Milestone 5 completed through 5F.5 with the Demo Prep layout accepted.

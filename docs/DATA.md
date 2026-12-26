@@ -89,12 +89,24 @@ Set Start and End. Select each target, seek the video and use **Use current
 video time**. Use the plus between cards to add a slot. Marked targets must
 advance in order. You can leave a slot unset and finish it later.
 
+Select a pose, Start or End and click **Jump to pose** to pause the source
+video at that mark. Unset marks disable the button. **Preview interval**
+plays the entire marked interval regardless of selection.
+
 Click **Track**, inspect the overlay and target count, then **Save draft**.
 Wait for the saved path. **Open draft** takes the individual recording ID
-folder. It restores the saved mode, interval, slots and track. After edits,
-track again and save to update the same ID. Upload each new clip separately.
+folder. It restores the saved mode, interval, slots and track. Moving,
+clearing, adding or removing motion targets refreshes diagnostics immediately.
+Correct invalid mark order to restore the preview and Save controls. Save
+to update the same ID. Track again after changing Start or End, or to apply
+a different extraction method. Upload each new clip separately.
 Switching modes uses a separate ID to protect the original reference.
 Motion drafts do not export static features or participate in Free Practice.
+
+In **Overlays**, select the wrist or a fingertip. J defaults to the pinky
+and Z to the index. **Complete path** shows the whole marked motion.
+**Progressive path** follows playback and scrubbing. Missing or uncertain
+tracking breaks the line. Overlay choices are temporary preview settings.
 
 ### Static references
 

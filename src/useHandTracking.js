@@ -51,6 +51,8 @@ export function drawHands(canvas, video, hands) {
       context.fill()
     }
   }
+  // Let additional overlays share this exact scale and high-DPI transform.
+  return { context, offsetX, offsetY, imageWidth, imageHeight }
 }
 
 // Own the model and animation loop for one camera session. All processing is local;

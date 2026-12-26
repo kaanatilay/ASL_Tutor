@@ -11,6 +11,78 @@ remain experimental. For future comparisons, preserve this recipe as a
 fallback and keep actual fingertip relationships and orientation available
 before standardizing segment lengths.
 
+## Motion normalization contract
+
+This describes the 6B.1.5 single-hand interface in memory. The static
+matcher remains independent. See [motion experiments](MOTION.md) for
+validation, pending safeguards and future reference storage.
+
+### Inputs and scale selection
+
+1. Supply validated chronological frames, unmirrored video dimensions and
+   ordered marks in milliseconds on the same clip clock. Source frames
+   remain visible until their successor. Fixed samples expire after 75 ms.
+   Attempts need only gesture boundaries. Normalization requires both
+   outer slots. Unset interior slots keep their indices. Diagnostics can
+   preview partial drafts using the first and last assigned marks.
+2. Use a fresh detector for each attempt. Reference calibration uses only
+   frames before the first mark. Lock the first stable 400 ms hold.
+   Closing calibration is an experimental check only.
+3. Run `estimateMotionScales` per track and `selectMotionScales` per pair.
+   Each track keeps its own fixed divisor. Use two open-hand baselines
+   if available, otherwise two motion medians. A missing pair blocks
+   comparison. Preserve fallback reasons. Recompute after tracking or
+   boundary edits. Callers must associate scales with the correct attempt.
+4. Pass each selected scale to `normalizeMotion`. An unreliable initial
+   wrist blocks normalization. Do not shift the origin to a later frame.
+   Handedness conversion and absolute depth travel remain future work.
+
+### Output and interpretation
+
+| Field | Meaning |
+| --- | --- |
+| `origin` | Wrist in fractional image coordinates on the frame visible at the first mark |
+| `selected` | Fixed palm scale, method, dimensions and signing side |
+| `samples[].points` | 21 positions relative to the initial wrist. Multiply fractional offsets by width and height respectively and divide by the same hand scale. X right, Y down |
+| `samples[].handshape` | 21 local 3D points relative to the current wrist in current palm-width units |
+| `samples[].palmOrientation` | Three palm axes in the tracker's world coordinate system |
+| `sampleMs` | Original frame time, possibly before the first mark, or null for absent observations |
+| `timeMs`, `untilMs` | Visibility clipped to gesture bounds. A final target sample can have zero duration |
+| `targets[]` | Exact time, status, reason and sample index. Multiple marks can share a frame |
+
+Readiness applies only to the stage returning it. A normalized track may
+contain gaps or a single observation. Unusable samples retain timing and
+reason with all three measurements null. Keep targets with null sample
+indices. Derive trajectories only within uninterrupted usable runs.
+Two usable endpoints allow displacement but cannot establish the path
+through a gap. A single point has no observed step. Avoid division by
+zero for identical times and undefined direction for stationary steps.
+Never turn missing tracking evidence into a learner error.
+
+### Continuous observations and target intervals
+
+Pass a normalized track to `analyzeMotionIntervals` in `src/motionIntervals.js`.
+It propagates failures and returns inclusive sample-index ranges for usable
+runs. Visit only steps within each range. A single observation has zero
+steps. Use elapsed time between distinct observations for rates. A final
+observation with zero remaining hold time can still finish a step.
+
+Adjacent slots keep one-based target numbers and zero-based sample indices.
+Elapsed time is available when both marks are set. Use `canMeasurePath`
+for a complete interval and `canMeasureDisplacement` for a measured pair.
+
+| Status | Available motion evidence |
+| --- | --- |
+| complete | Continuous path and displacement |
+| interrupted | Displacement and separate observed runs |
+| missing-endpoint | Partial observations only |
+| insufficient-samples | No distinct step between marks |
+| unset | No interval between assigned times |
+
+Preview, normalization and scale estimation share the same boundary
+selection. A fixed sample visible at exactly 75 ms can supply a target
+and one size observation. Its visibility does not extend through the gap.
+
 ## Free Practice decision rule
 
 Normalized joints is the primary matcher. It computes the root mean square of

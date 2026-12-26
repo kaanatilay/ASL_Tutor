@@ -96,12 +96,20 @@ function RecordingPreview({ recording, letter, changed, saved, saving }) {
   const [marks, setMarks] = useState(() => openedResult
     ? { start: openedResult.start, end: openedResult.end, pose: openedResult.pose }
     : { start: null, end: null, pose: null })
+  // Motion slots use numeric indices. Static poses and boundaries use named marks.
+  const selectedTime = onTarget ? targets[active] : marks[active]
   const [mediaError, setMediaError] = useState('')
   const [result, setResult] = useState(openedResult ?? null)
   // Switching gesture types must never overwrite the other mode's draft.
   const mode = motion ? 'motion' : 'static'
   const [ids, setIds] = useState(() => ({ [mode]: recording.recordingId }))
   const [busy, setBusy] = useState(false)
+  // Keep the annotation stable while its save request is in flight.
+  const [writing, setWriting] = useState(false)
+  function savingState(value) {
+    setWriting(value)
+    saving(value)
+  }
   const playback = useRecordingPlayback(videoRef, busy, setMediaError)
   const navigating = playback.stepping || busy
   const [trackingStatus, setTrackingStatus] = useState('')
@@ -130,26 +138,34 @@ function RecordingPreview({ recording, letter, changed, saved, saving }) {
   // Changing letters or leaving this recording cancels the outstanding work.
   useEffect(() => () => job.current?.abort(), [letter])
 
-  // Mode or target edits invalidate any previously tracked preview.
+  // Changing mode, boundaries or a static pose requires a new track.
   function resetPreview() {
     changed()
     setResult(null)
     setTrackingStatus('')
   }
 
+  // Motion slots label an already tracked interval. Retain the original
+  // samples and extraction method even while repairing out-of-order marks.
+  function updateTargets(updated) {
+    changed()
+    setTargets(updated)
+    setResult(previous => previous?.targets ? { ...previous, targets: updated } : previous)
+    setTrackingStatus('')
+  }
+
   function updateMark(value) {
+    if (onTarget) return updateTargets(targets.with(active, value))
     resetPreview()
-    if (onTarget) setTargets(targets.with(active, value))
-    else setMarks(previous => ({ ...previous, [active]: value }))
+    setMarks(previous => ({ ...previous, [active]: value }))
   }
 
   // Insert at the chosen gap or remove the selection. Move keyboard focus
   // to the selected card after React has laid out the updated sequence.
   const panel = useRef(null)
   function editTargets(index, remove = false) {
-    resetPreview()
     const updated = remove ? targets.toSpliced(index, 1) : targets.toSpliced(index, 0, null)
-    setTargets(updated)
+    updateTargets(updated)
     setActive(Math.min(index, updated.length - 1))
     requestAnimationFrame(() => panel.current?.querySelector('.motion-card[aria-pressed="true"]')?.focus())
   }
@@ -206,7 +222,7 @@ function RecordingPreview({ recording, letter, changed, saved, saving }) {
   }
 
   return <>
-    <div className="annotation-panel gesture-mode" role="group" aria-label="Gesture type">
+    <div className="annotation-panel gesture-mode" role="group" aria-label="Gesture type" inert={writing}>
       <strong>Gesture type</strong>
       {[false, true].map(value => <button type="button" key={String(value)} disabled={busy}
         aria-pressed={motion === value} onClick={() => {
@@ -215,7 +231,9 @@ function RecordingPreview({ recording, letter, changed, saved, saving }) {
           setMotion(value)
           setActive('start')
         }}>{value ? 'Motion' : 'Static'}</button>)}
-      {motion && <span>Track the interval after editing, then save the draft below. Unset targets are allowed.</span>}
+      {motion && <span>{result?.targets
+        ? 'Target edits reuse this track. Changing Start or End requires tracking again.'
+        : 'Track the interval to review targets before saving. Unset targets are allowed.'}</span>}
     </div>
     <div className="inspection-stage">
       <video ref={videoRef} src={url} aria-label="Recording preview" controls={!busy} playsInline preload="metadata"
@@ -232,7 +250,7 @@ function RecordingPreview({ recording, letter, changed, saved, saving }) {
     <SourceDiagnostics recording={recording} duration={duration} resolution={resolution}
       choice={choice} setChoice={setChoice} support={support} plan={plan}
       start={start} end={end} targets={motion ? targets : undefined} busy={busy} />
-    <section ref={panel} className="annotation-panel" aria-label="Recording interval">
+    <section ref={panel} className="annotation-panel" aria-label="Recording interval" inert={writing}>
       {motion ? <MotionMarks marks={timeline} active={active} select={setActive}
         insert={editTargets} busy={navigating} jump={playback.jump} /> :
       <div className="recording-marks" role="group" aria-label="Time to adjust">
@@ -242,10 +260,12 @@ function RecordingPreview({ recording, letter, changed, saved, saving }) {
       </div>}
       <div className="data-actions recording-interval-actions">
         <button type="button" disabled={navigating || duration === null} onClick={setMark}>Use current video time</button>
-        <button type="button" disabled={busy || (onTarget ? targets[active] : marks[active]) === null}
+        <button type="button" disabled={busy || selectedTime === null}
           onClick={() => updateMark(null)}>Clear selected time</button>
         {motion && <button type="button" disabled={busy || !onTarget || targets.length === 1}
           onClick={() => editTargets(active, true)}>Remove target</button>}
+        <button type="button" disabled={navigating || duration === null || !Number.isFinite(selectedTime)}
+          onClick={() => playback.jump(selectedTime)}>Jump to pose</button>
         <button type="button" disabled={navigating || !intervalReady}
           onClick={playInterval}>Preview interval</button>
         {busy && <button type="button" onClick={() => job.current?.abort()}>Cancel tracking</button>}
@@ -256,10 +276,11 @@ function RecordingPreview({ recording, letter, changed, saved, saving }) {
       {(intervalError || mediaError) && <p className="annotation-validation" role="status">{intervalError || mediaError}</p>}
       {trackingStatus && <p role="status">{trackingStatus}</p>}
     </section>
-    {!busy && result?.letter === letter && <>
+    {!busy && !intervalError && result?.letter === letter && <>
       <TrackedIntervalPreview url={url} result={result} />
-      {duration !== null && <RecordingDraftFiles recording={recording} result={result} duration={duration}
-        recordingId={ids[mode]} savingState={saving} changed={changed} setRecordingId={id => {
+      {/* Reset the prior save confirmation when the annotation changes. */}
+      {duration !== null && <RecordingDraftFiles key={JSON.stringify(result.targets)} recording={recording} result={result} duration={duration}
+        recordingId={ids[mode]} savingState={savingState} changed={changed} setRecordingId={id => {
           setIds(previous => ({ ...previous, [mode]: id }))
           saved(id, result)
         }} />}

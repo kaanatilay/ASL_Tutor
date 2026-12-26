@@ -4,7 +4,7 @@ import { fixedFrameLimitMs, frameAtTime } from './recordingData.js'
 
 // Availability for a single signing hand. Keep the reason for inspection
 // even when several different failures share the same timeline color.
-function classify(frame, expectedHand) {
+function classify(frame, expectedHand, includePose = false) {
   if (!frame) return { status: 'missing', reason: 'no-sample' }
   if (!frame.hands.length) return { status: 'missing', reason: 'no-hand' }
   if (frame.hands.length > 1) return { status: 'uncertain', reason: 'multiple-hands' }
@@ -14,7 +14,14 @@ function classify(frame, expectedHand) {
   if (hand.handedness[0].categoryName !== expectedHand) {
     return { status: 'uncertain', reason: 'unexpected-hand' }
   }
-  return { status: 'usable', reason: null }
+  // The combined track can reuse the exact pose that passed quality checks.
+  // Timeline-only callers do not need to keep the 3D data for every frame.
+  const usable = { status: 'usable', reason: null }
+  if (includePose) {
+    usable.handshape = hand.normalizedLandmarks
+    usable.palmOrientation = hand.palmOrientation
+  }
+  return usable
 }
 
 // Clip each span to the requested window. Adjacent uncertain and missing
@@ -35,10 +42,26 @@ function summarize(spans, startMs, endMs) {
   return { startMs, endMs, usableMs, longestGapMs, coveragePercent: 100 * (usableMs / (endMs - startMs)) }
 }
 
+// Select the same observations for preview, scale and normalization. A mark
+// exactly 75 ms after a sparse fixed sample still sees that frame, but the
+// gap immediately following it contributes no extra observed time.
+export function* motionSpans(frames, source, spans, motion) {
+  if (!motion) return
+  const { startMs, endMs } = motion
+  for (const span of spans) {
+    if (span.startMs > endMs) break
+    if (span.endMs < startMs) continue
+    if (span.endMs === startMs && (source || span.status !== 'usable' ||
+        frameAtTime(frames, span.startMs) !== frameAtTime(frames, startMs))) continue
+    if (span.startMs === endMs && span.reason === 'no-sample' && frameAtTime(frames, endMs, source)) continue
+    yield span
+  }
+}
+
 // Accept validated landmark data and ordered target times in milliseconds.
 // Source frames stay visible until the next frame. For legacy fixed tracks,
 // match the preview's 75 ms limit so an absent sample cannot hide a long gap.
-export function analyzeMotionQuality({ frames, startMs, endMs, extraction }, timesMs, expectedHand = 'Right') {
+export function analyzeMotionQuality({ frames, startMs, endMs, extraction }, timesMs, expectedHand = 'Right', includePose = false) {
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs >= endMs ||
       timesMs.some(t => t !== null && !Number.isFinite(t)) || motionError(startMs, timesMs, endMs)) {
     throw new Error('Invalid motion interval or target times.')
@@ -46,7 +69,7 @@ export function analyzeMotionQuality({ frames, startMs, endMs, extraction }, tim
   const source = extraction?.timing === 'source'
   const spans = []
   function append(from, to, frame) {
-    if (to > from) spans.push({ startMs: from, endMs: to, ...classify(frame, expectedHand) })
+    if (to > from) spans.push({ startMs: from, endMs: to, ...classify(frame, expectedHand, includePose) })
   }
   append(startMs, Math.min(frames[0]?.timestampMs ?? endMs, endMs), null)
   frames.forEach((frame, i) => {

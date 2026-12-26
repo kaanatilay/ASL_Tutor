@@ -1,12 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { analyzeMotionQuality } from './motionQuality.js'
-
-// Editor marks use seconds while tracking and quality spans use milliseconds.
-function analyze(result) {
-  const { start, end, frames, extraction, targets } = result
-  return analyzeMotionQuality({ startMs: start * 1000, endMs: end * 1000, frames, extraction },
-    targets.map(t => t === null ? null : t * 1000))
-}
+import { useEffect, useRef, useState } from 'react'
 
 // Keep every tick at its true time. On narrow screens omit only labels
 // that would overlap the preceding number, leaving the ticks intact.
@@ -29,6 +21,37 @@ function TargetTicks({ targets, percent }) {
     <span key={i} style={{ left: percent(timeMs) }}>T{i + 1}</span>)}</div>
 }
 
+// Translate the engine's reasons without changing its quality thresholds.
+const explanations = {
+  'no-hand': 'No hand detected',
+  'no-sample': 'No tracking sample',
+  'uncertain-handedness': 'Low hand confidence',
+  'unexpected-hand': 'Unexpected hand detected',
+  'multiple-hands': 'Multiple hands detected',
+}
+
+// These buttons inspect the tracked video only. Keep unset slots in sequence
+// so the numbering always agrees with the editable target cards above.
+function TargetReliability({ targets, time, seek }) {
+  return <section className="target-reliability" aria-label="Target reliability">
+    <h3>Target reliability</h3>
+    <div className="target-list">
+      {targets.map(({ timeMs, status, reason }, i) => {
+        const unset = timeMs === null
+        // Allow for sub-millisecond rounding in the browser video clock.
+        const current = !unset && Math.abs(timeMs - time) < .5
+        return <button key={i} type="button" disabled={unset} data-quality={status}
+          aria-current={current ? 'time' : undefined} onClick={() => seek(timeMs)}>
+          <strong>Target {i + 1}</strong>
+          <span>{unset ? 'Time not assigned' : (timeMs / 1000).toFixed(3) + ' s'}</span>
+          <span className="target-status">{status}</span>
+          {reason && <small>{explanations[reason] ?? 'Unreliable landmark geometry'}</small>}
+        </button>
+      })}
+    </div>
+  </section>
+}
+
 // Keep the playhead local so playback never repeats the landmark analysis.
 function QualityTimeline({ report, videoRef }) {
   const { interval: { startMs, endMs }, motion, targets, spans } = report
@@ -46,8 +69,7 @@ function QualityTimeline({ report, videoRef }) {
   }, [videoRef, startMs, endMs])
 
   // Pause on inspection so the chosen moment stays visible in the preview.
-  function seek(event) {
-    const ms = event.currentTarget.valueAsNumber
+  function seek(ms) {
     videoRef.current.pause()
     videoRef.current.currentTime = ms / 1000
     setTime(ms)
@@ -67,7 +89,7 @@ function QualityTimeline({ report, videoRef }) {
       <TargetTicks targets={targets} percent={percent} />
       <b style={{ left: percent(time) }} />
       <input type="range" min={startMs} max={endMs} step="any" value={time}
-        aria-label="Seek tracked interval" aria-valuetext={reading} onChange={seek} />
+        aria-label="Seek tracked interval" aria-valuetext={reading} onChange={event => seek(event.currentTarget.valueAsNumber)} />
     </div>
     <div className="quality-times"><span>Start · {(startMs / 1000).toFixed(3)} s</span>
       <span>End · {(endMs / 1000).toFixed(3)} s</span></div>
@@ -76,13 +98,13 @@ function QualityTimeline({ report, videoRef }) {
       <span><i className="missing" />Missing</span>
       {motion && <span>Faded areas fall outside the marked motion.</span>}
     </div>
+    <TargetReliability targets={targets} time={time} seek={seek} />
   </>
 }
 
 // Only tracked motion drafts mount this panel. Incomplete drafts still have
 // a reviewable interval, but cannot yet supply a marked motion duration.
-export default function MotionDiagnostics({ result, videoRef }) {
-  const report = useMemo(() => analyze(result), [result])
+export default function MotionDiagnostics({ report, videoRef }) {
   const { motion, markedCount, usableTargets, targets, sampleCount } = report
   const summary = motion ?? report.interval
   const unset = targets.length - markedCount
